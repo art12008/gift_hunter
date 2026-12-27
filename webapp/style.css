@@ -92,3 +92,20 @@ footer{display:flex;justify-content:space-between;margin-top:30px;padding-top:14
 .collection-option:last-child{border-bottom:0}
 .collection-option input{width:16px;height:16px;accent-color:var(--accent)}
 .primary:disabled{opacity:.55}
+
+.holders{display:grid;gap:11px}
+.holder-card{padding:14px;background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.holder-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:11px;border-bottom:1px solid var(--line)}
+.holder-head b,.holder-head small{display:block}
+.holder-head b{font-size:14px}
+.holder-head small{font-size:10px;color:var(--muted);margin-top:4px}
+.holder-head a{font-size:10px;color:var(--accent);text-decoration:none;white-space:nowrap}
+.holder-gifts{display:grid;gap:10px;padding-top:12px}
+.holder-gift{display:flex;gap:11px;align-items:center;min-width:0}
+.gift-image{width:64px;height:64px;flex:0 0 64px;object-fit:cover;border-radius:10px;background:#25262c}
+.gift-image.placeholder{display:grid;place-items:center;font-size:25px}
+.gift-info{display:grid;gap:4px;min-width:0}
+.gift-info b{font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+.gift-info small{font-size:9px;color:var(--muted)}
+.gift-info .gift-traits{font-size:9px;color:#b8b9c1;line-height:1.5}
+.gift-info a{font-size:10px;color:var(--accent);text-decoration:none;margin-top:2px}
