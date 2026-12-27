@@ -1,11 +1,147 @@
-const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();
-const $=s=>document.querySelector(s);let events=[];let filter='all';
-function auth(){return {Authorization:'tma '+(tg?.initData||'')}}
-function classify(e){const t=(e.event_type||'').toLowerCase();if(t.includes('sale')||t.includes('auction'))return 'sale';if(t.includes('transfer'))return 'transfer';return 'other'}
-function render(){const list=events.filter(e=>filter==='all'||classify(e)===filter);$('#eventCount').textContent=events.length;$('#events').innerHTML=list.length?list.map(e=>`<article class="event"><div class="event-top"><div class="event-name">${esc(e.name||'Telegram Gift NFT')}</div><span class="event-type">${esc(e.event_type||'NFT event')}</span></div><div class="event-meta">${e.collection?`<span>◈ ${esc(e.collection)}</span>`:''}${e.price?`<span>LT: ${esc(e.price)}</span>`:''}${e.owner?`<span>TON: ${esc(e.owner.slice(0,8))}…</span>`:''}</div>${e.link?`<a href="${esc(e.link)}" target="_blank">Открыть в Tonviewer ↗</a>`:''}</article>`).join(''):'<div class="empty">Событий пока нет. Новые записи появятся после получения данных от сканера.</div>'}
-function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-async function load(){try{const r=await fetch('/api/dashboard',{headers:auth()});if(!r.ok)throw Error('Открой Mini App через Telegram');const d=await r.json();events=d.events||[];$('#enabled').checked=d.settings.enabled;$('#eventTypes').value=d.settings.event_types;render()}catch(e){$('#events').innerHTML=`<div class="empty">${esc(e.message)}<br><span>Веб-приложение должно быть открыто из бота.</span></div>`}}
-document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tab,.panel').forEach(x=>x.classList.remove('active'));b.classList.add('active');$('#'+b.dataset.tab).classList.add('active')});
-document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{document.querySelectorAll('.chip').forEach(x=>x.classList.remove('selected'));b.classList.add('selected');filter=b.dataset.filter;render()});
-$('#refresh').onclick=load;$('#save').onclick=async()=>{const r=await fetch('/api/settings',{method:'PUT',headers:{...auth(),'Content-Type':'application/json'},body:JSON.stringify({enabled:$('#enabled').checked,event_types:$('#eventTypes').value})});$('#saveStatus').textContent=r.ok?'Настройки сохранены':'Не удалось сохранить настройки'};
-load();setInterval(load,30000);
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+const $ = (selector) => document.querySelector(selector);
+let events = [];
+let watches = [];
+let filter = "all";
+
+function auth() {
+  return { Authorization: "tma " + (tg ? tg.initData : "") };
+}
+
+function esc(value) {
+  return String(value == null ? "" : value).replace(/[&<>"']/g, function (char) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char];
+  });
+}
+
+function eventKind(item) {
+  return item.event_type === "telegram_unique_gift" ? "unique" : "transfer";
+}
+
+function renderEvents() {
+  const list = events.filter((item) => filter === "all" || eventKind(item) === filter);
+  $("#eventCount").textContent = String(events.length);
+  if (!list.length) {
+    $("#events").innerHTML = '<div class="empty">Событий пока нет.</div>';
+    return;
+  }
+  $("#events").innerHTML = list.map((item) => {
+    const unique = eventKind(item) === "unique";
+    const label = unique ? "NEW COLLECTIBLE" : "NFT TRANSFER";
+    let meta = "";
+    if (item.collection) meta += '<span>◈ ' + esc(item.collection) + "</span>";
+    if (item.price) meta += "<span>" + (unique ? "№ " : "LT: ") + esc(String(item.price).replace(/^#/, "")) + "</span>";
+    if (item.owner) meta += "<span>" + esc(item.owner) + "</span>";
+    let link = item.link
+      ? '<a href="' + esc(item.link) + '" target="_blank" rel="noopener">Открыть ↗</a>'
+      : "";
+    return '<article class="event"><div class="event-top"><div class="event-name">' +
+      esc(item.name || "Telegram Gift NFT") +
+      '</div><span class="event-type' + (unique ? " unique" : "") + '">' +
+      label + '</span></div><div class="event-meta">' + meta + "</div>" +
+      link + '<small class="event-date">' + esc(item.created_at || "") +
+      "</small></article>";
+  }).join("");
+}
+
+function renderWatches() {
+  if (!watches.length) {
+    $("#watchlist").innerHTML = '<div class="empty">Пока нет отслеживаемых профилей.</div>';
+    return;
+  }
+  $("#watchlist").innerHTML = watches.map((watch) => {
+    const key = watch.target_type + ":" + watch.target_value;
+    const label = watch.target_type === "user" ? "Telegram user ID" : "Публичный канал";
+    return '<div class="watch-item"><div><b>' + esc(watch.target_value) +
+      "</b><small>" + label + '</small></div><button data-remove="' +
+      esc(key) + '" aria-label="Удалить">×</button></div>';
+  }).join("");
+  document.querySelectorAll("[data-remove]").forEach((button) => {
+    button.onclick = () => removeWatch(button.dataset.remove);
+  });
+}
+
+async function load() {
+  try {
+    const response = await fetch("/api/dashboard", { headers: auth() });
+    if (!response.ok) throw new Error("Открой Mini App через Telegram");
+    const data = await response.json();
+    events = data.events || [];
+    watches = data.watches || [];
+    $("#enabled").checked = data.settings.enabled;
+    $("#eventTypes").value = data.settings.event_types;
+    renderEvents();
+    renderWatches();
+  } catch (error) {
+    $("#events").innerHTML = '<div class="empty">' + esc(error.message) +
+      "<br><span>Mini App должен быть открыт из бота.</span></div>";
+  }
+}
+
+async function addWatch(type, value) {
+  const response = await fetch("/api/watches", {
+    method: "POST",
+    headers: Object.assign({}, auth(), { "Content-Type": "application/json" }),
+    body: JSON.stringify({ target_type: type, target_value: value })
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    if (tg) tg.showAlert(data.detail || "Не удалось добавить цель");
+    return;
+  }
+  watches = data.watches || [];
+  renderWatches();
+  if (type === "user") $("#userId").value = "";
+  else $("#channelName").value = "";
+}
+
+async function removeWatch(key) {
+  const parts = key.split(":");
+  const type = parts.shift();
+  const value = parts.join(":");
+  const url = "/api/watches?target_type=" + encodeURIComponent(type) +
+    "&target_value=" + encodeURIComponent(value);
+  const response = await fetch(url, { method: "DELETE", headers: auth() });
+  const data = await response.json();
+  if (response.ok) {
+    watches = data.watches || [];
+    renderWatches();
+  }
+}
+
+document.querySelectorAll(".tab").forEach((button) => {
+  button.onclick = () => {
+    document.querySelectorAll(".tab,.panel").forEach((item) => item.classList.remove("active"));
+    button.classList.add("active");
+    $("#" + button.dataset.tab).classList.add("active");
+  };
+});
+
+document.querySelectorAll(".chip").forEach((button) => {
+  button.onclick = () => {
+    document.querySelectorAll(".chip").forEach((item) => item.classList.remove("selected"));
+    button.classList.add("selected");
+    filter = button.dataset.filter;
+    renderEvents();
+  };
+});
+
+$("#refresh").onclick = load;
+$("#save").onclick = async () => {
+  const response = await fetch("/api/settings", {
+    method: "PUT",
+    headers: Object.assign({}, auth(), { "Content-Type": "application/json" }),
+    body: JSON.stringify({
+      enabled: $("#enabled").checked,
+      event_types: $("#eventTypes").value
+    })
+  });
+  $("#saveStatus").textContent = response.ok
+    ? "Настройки сохранены"
+    : "Не удалось сохранить настройки";
+};
+$("#addUser").onclick = () => addWatch("user", $("#userId").value.trim());
+$("#addChannel").onclick = () => addWatch("chat", $("#channelName").value.trim());
+load();
+setInterval(load, 30000);
