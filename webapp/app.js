@@ -77,7 +77,14 @@ function renderEvents() {
 
 function renderHolders() {
   const groups = new Map();
-  holders.forEach((item) => {
+  const search = ($("#holderSearch").value || "").trim().toLowerCase();
+  const filteredHolders = search
+    ? holders.filter((item) => [
+        item.username, item.gift_name, item.collection_name,
+        item.model_name, item.model_rarity, item.backdrop_name
+      ].some((value) => String(value || "").toLowerCase().includes(search)))
+    : holders;
+  filteredHolders.forEach((item) => {
     const key = String(item.username || "").toLowerCase();
     if (!key) return;
     if (!groups.has(key)) {
@@ -99,9 +106,10 @@ function renderHolders() {
     " из " + Number(status.unique_wallets || 0) +
     " · Ожидают проверки: " + Number(status.wallets_pending || 0);
   if (!profiles.length) {
-    $("#holders").innerHTML =
-      '<div class="empty">Пока нет найденных Telegram-профилей с выбранными подарками.<br>' +
-      '<span>Сканер постепенно проверяет коллекции. Первые совпадения появятся после индексации NFT и поиска публичных TON DNS-привязок.</span></div>';
+    $("#holders").innerHTML = search
+      ? '<div class="empty">По этому запросу ничего не найдено.</div>'
+      : '<div class="empty">Пока нет найденных Telegram-профилей с выбранными подарками.<br>' +
+        '<span>Сканер постепенно проверяет коллекции. Первые совпадения появятся после индексации NFT и поиска публичных TON DNS-привязок.</span></div>';
     return;
   }
 
@@ -254,6 +262,7 @@ document.querySelectorAll(".chip").forEach((button) => {
 });
 
 $("#refresh").onclick = load;
+$("#holderSearch").oninput = renderHolders;
 document.querySelectorAll('input[name="giftMode"]').forEach((input) => {
   input.onchange = () => {
     collectionMode = input.value;
