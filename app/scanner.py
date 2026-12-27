@@ -312,6 +312,7 @@ class TonNftScanner:
 
         collection_name = COLLECTIONS.get(scope.lower(), "Telegram Gift")
         metadata_map = (payload or {}).get("metadata") or {}
+        address_book = (payload or {}).get("address_book") or {}
         for item in rows:
             item_address = str(item.get("address") or "")
             metadata_entry = (
@@ -322,6 +323,27 @@ class TonNftScanner:
             prepared = self.gift_metadata(item, collection_name, metadata_entry)
             if prepared["nft_address"]:
                 await self.db.upsert_gift_item(prepared)
+
+            owner_address = prepared["owner_address"]
+            if owner_address:
+                address_info = (
+                    address_book.get(owner_address)
+                    or address_book.get(owner_address.lower())
+                    or {}
+                )
+                domain = str(address_info.get("domain") or "")
+                if domain.lower().endswith(".t.me"):
+                    owner_info = owner_identity_from_dns(
+                        owner_address, {"records": [{"domain": domain}]}
+                    )
+                    if owner_info.get("username"):
+                        await self.db.set_wallet_identity(
+                            owner_address,
+                            owner_info["username"],
+                            owner_info["domain"],
+                            owner_info["link"],
+                        )
+                        self.owner_cache[owner_address.lower()] = owner_info
 
         next_offset = 0 if len(rows) < 1000 else offset + len(rows)
         await self.db.set_state(offset_key, str(next_offset))
