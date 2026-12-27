@@ -1,3 +1,4 @@
+import re
 import unittest
 
 from app.gift_collections import COLLECTIONS
@@ -42,7 +43,8 @@ class TonOwnerDisplayTests(unittest.TestCase):
         self.assertIn("Ginger Cookies", data["name"])
         message = ton_event_text(data)
         self.assertIn("Публичный профиль не найден", message)
-        self.assertNotIn(self.wallet, message.split(">")[-1])
+        visible_text = re.sub(r"<[^>]*>", "", message)
+        self.assertNotIn(self.wallet, visible_text)
 
     def test_default_collection_registry_is_not_empty(self):
         self.assertGreater(len(COLLECTIONS), 50)
