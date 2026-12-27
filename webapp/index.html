@@ -50,6 +50,26 @@
         <div><b>Получать уведомления</b><p>Включить или отключить сообщения от бота.</p></div>
         <label class="switch"><input id="enabled" type="checkbox" checked><span></span></label>
       </div>
+      <div class="setting-card stacked gift-picker">
+        <b>Какие подарки искать</b>
+        <p>Выбери конкретные коллекции Telegram Gifts или оставь все.</p>
+        <div class="gift-mode">
+          <label><input type="radio" name="giftMode" value="all" checked> Все подарки</label>
+          <label><input type="radio" name="giftMode" value="selected"> Только выбранные</label>
+        </div>
+        <div id="collectionPicker" class="collection-picker" hidden>
+          <input id="collectionSearch" class="collection-search" type="search" placeholder="Поиск подарка или коллекции">
+          <div class="collection-tools">
+            <span id="selectedCount">Выбрано: 0</span>
+            <button type="button" id="selectAll">Выбрать все</button>
+            <button type="button" id="clearAll">Сбросить</button>
+          </div>
+          <div id="collectionList" class="collection-list"></div>
+        </div>
+        <button class="primary" id="saveGiftPrefs">Сохранить выбор подарков</button>
+        <div id="giftPrefsStatus" class="save-status"></div>
+      </div>
+
       <div class="setting-card stacked">
         <b>Какие события присылать</b>
         <p>По умолчанию отслеживаются переводы Telegram-подарков.</p>
