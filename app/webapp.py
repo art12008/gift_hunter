@@ -10,6 +10,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from app.gift_collections import COLLECTIONS
+
 
 def verify_init_data(init_data: str, token: str):
     if not init_data or not token:
@@ -66,6 +68,10 @@ def create_app(db):
             "settings": await db.get_user(user_id),
             "events": await db.get_events(60, user_id),
             "watches": await db.get_watches_for_chat(user_id),
+            "collections": [
+                {"address": address, "name": name}
+                for address, name in sorted(COLLECTIONS.items(), key=lambda item: item[1].casefold())
+            ],
         }
 
     class Settings(BaseModel):
@@ -75,6 +81,24 @@ def create_app(db):
     class WatchRequest(BaseModel):
         target_type: str
         target_value: str
+
+    class CollectionPreferences(BaseModel):
+        mode: str = "all"
+        collection_addresses: list[str] = []
+
+    @app.put("/api/collection-preferences")
+    async def update_collection_preferences(
+        payload: CollectionPreferences,
+        authorization: str | None = Header(default=None),
+    ):
+        user_id = await current_user(authorization)
+        try:
+            settings = await db.set_collection_preferences(
+                user_id, payload.mode, payload.collection_addresses
+            )
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": True, "settings": settings}
 
     @app.put("/api/settings")
     async def update_settings(
