@@ -246,13 +246,16 @@ class Database:
         params = [chat_id]
         if user_settings["collection_mode"] == "selected":
             selected = tuple(user_settings["collection_addresses"])
-            placeholders = ",".join("?" for _ in selected)
-            query += (
-                "AND (event_type != 'nft_transfer' OR lower(collection_address) IN "
-                f"({placeholders}) OR lower(collection) IN ({placeholders})) "
-            )
-            params.extend(selected)
-            params.extend(selected)
+            if selected:
+                placeholders = ",".join("?" for _ in selected)
+                query += (
+                    "AND (event_type != 'nft_transfer' OR lower(collection_address) IN "
+                    f"({placeholders}) OR lower(collection) IN ({placeholders})) "
+                )
+                params.extend(selected)
+                params.extend(selected)
+            else:
+                query += "AND event_type != 'nft_transfer' "
         query += "ORDER BY id DESC LIMIT ?"
         params.append(limit)
         async with aiosqlite.connect(self.path) as db:
