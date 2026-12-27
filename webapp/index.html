@@ -11,43 +11,79 @@
 <body>
 <div class="app">
   <header>
-    <div class="brand"><div class="logo">✳</div><div><b>GIFT HUNTER</b><small>TON + TELEGRAM GIFTS</small></div></div>
-    <div class="live"><i></i> LIVE</div>
+    <div class="brand">
+      <div class="logo">✳</div>
+      <div><b>GIFT HUNTER</b><small>TELEGRAM GIFT MONITOR</small></div>
+    </div>
+    <div class="live"><i></i> TON</div>
   </header>
-  <section class="hero">
-    <div class="eyebrow">MARKET ACTIVITY</div>
-    <h1>Лови момент.<br><span>Забирай сделку.</span></h1>
-    <p>Публичные NFT-переводы TON и новые collectible-подарки в выбранных профилях.</p>
-    <div class="hero-bottom"><div><small>СОБЫТИЯ В ЛЕНТЕ</small><strong id="eventCount">—</strong></div><div class="hero-mark">GH<span>✳</span></div></div>
+
+  <section class="intro">
+    <div class="eyebrow">NFT ACTIVITY</div>
+    <h1>Подарки и их владельцы</h1>
+    <p>Показываем переводы коллекционных Telegram-подарков. Публичные имена владельцев добавляем, когда они доступны.</p>
+    <div class="intro-stat"><small>СОБЫТИЙ В ЛЕНТЕ</small><strong id="eventCount">—</strong></div>
   </section>
+
   <nav>
-    <button class="tab active" data-tab="feed">Лента</button>
-    <button class="tab" data-tab="monitor">Мониторинг</button>
-    <button class="tab" data-tab="saved">Избранное</button>
+    <button class="tab active" data-tab="feed">События</button>
+    <button class="tab" data-tab="monitor">Настройки</button>
   </nav>
+
   <main>
     <section id="feed" class="panel active">
-      <div class="section-head"><div><small class="eyebrow">REAL-TIME ACTIVITY</small><h2>Последние события</h2></div><button class="refresh" id="refresh">↻</button></div>
+      <div class="section-head">
+        <div><small class="eyebrow">TELEGRAM COLLECTIBLE GIFTS</small><h2>Последние переводы</h2></div>
+        <button class="refresh" id="refresh" aria-label="Обновить">↻</button>
+      </div>
       <div class="filters">
         <button class="chip selected" data-filter="all">Все</button>
-        <button class="chip" data-filter="transfer">NFT-переводы</button>
-        <button class="chip" data-filter="unique">Collectible</button>
+        <button class="chip" data-filter="transfer">Переводы подарков</button>
+        <button class="chip" data-filter="unique">Новые collectible</button>
       </div>
-      <div id="events" class="events"><div class="empty">Загружаем активность…</div></div>
+      <div id="events" class="events"><div class="empty">Загружаем события…</div></div>
     </section>
+
     <section id="monitor" class="panel">
-      <div class="section-head"><div><small class="eyebrow">YOUR RADAR</small><h2>Мониторинг</h2></div></div>
-      <div class="setting-card"><div><b>Уведомления</b><p>Получать новые события в Telegram</p></div><label class="switch"><input id="enabled" type="checkbox" checked><span></span></label></div>
-      <div class="setting-card stacked"><b>Типы событий</b><p>Что попадает в ленту уведомлений.</p><select id="eventTypes"><option value="all">Все события</option><option value="transfer">Только NFT-переводы</option><option value="unique">Только новые collectible</option></select><button class="primary secondary" id="save">Сохранить настройки</button><div id="saveStatus" class="save-status"></div></div>
-      <div class="section-head subhead"><div><small class="eyebrow">TELEGRAM WATCHLIST</small><h2>Следить за профилем</h2></div></div>
-      <div class="setting-card stacked"><b>Пользователь</b><p>Числовой Telegram user ID, не @username.</p><div class="add-row"><input id="userId" inputmode="numeric" placeholder="Например, 123456789"><button id="addUser">Добавить</button></div></div>
-      <div class="setting-card stacked"><b>Публичный канал</b><p>Username публичного Telegram-канала.</p><div class="add-row"><input id="channelName" placeholder="@channelname"><button id="addChannel">Добавить</button></div></div>
-      <div class="watchlist" id="watchlist"><div class="empty">Пока нет отслеживаемых профилей.</div></div>
-      <div class="note">Bot API позволяет смотреть подарки только у конкретного пользователя по его числовому ID или у публичного канала. Глобального списка апгрейдов нет. Новый collectible может быть апгрейдом, переводом или покупкой, API не раскрывает причину появления.</div>
+      <div class="section-head"><div><small class="eyebrow">НАСТРОЙКИ</small><h2>Уведомления</h2></div></div>
+      <div class="setting-card">
+        <div><b>Получать уведомления</b><p>Включить или отключить сообщения от бота.</p></div>
+        <label class="switch"><input id="enabled" type="checkbox" checked><span></span></label>
+      </div>
+      <div class="setting-card stacked">
+        <b>Какие события присылать</b>
+        <p>По умолчанию отслеживаются переводы Telegram-подарков.</p>
+        <select id="eventTypes">
+          <option value="all">Переводы и новые collectible</option>
+          <option value="transfer">Только переводы Telegram-подарков</option>
+          <option value="unique">Только новые collectible в профилях</option>
+        </select>
+        <button class="primary secondary" id="save">Сохранить</button>
+        <div id="saveStatus" class="save-status"></div>
+      </div>
+
+      <details class="advanced">
+        <summary>Дополнительный мониторинг профилей и каналов</summary>
+        <div class="advanced-body">
+          <div class="setting-card stacked">
+            <b>Telegram-профиль</b>
+            <p>Нужен числовой user ID. Обычный @username Bot API здесь не принимает.</p>
+            <div class="add-row"><input id="userId" inputmode="numeric" placeholder="Telegram user ID"><button id="addUser">Добавить</button></div>
+          </div>
+          <div class="setting-card stacked">
+            <b>Публичный канал</b>
+            <p>Укажи username канала.</p>
+            <div class="add-row"><input id="channelName" placeholder="@channelname"><button id="addChannel">Добавить</button></div>
+          </div>
+          <div class="watchlist" id="watchlist"><div class="empty">Пока нет целей.</div></div>
+          <div class="note">Bot API не даёт глобальную ленту апгрейдов всех пользователей. Профили и каналы нужно добавлять отдельно.</div>
+        </div>
+      </details>
+
+      <div class="note owner-note">Адрес кошелька не раскрывает Telegram-аккаунт. Мы пытаемся найти публичное имя через TON DNS. Если такой привязки нет, будет ссылка на кошелёк, а не выдуманный контакт.</div>
     </section>
-    <section id="saved" class="panel"><div class="section-head"><div><small class="eyebrow">WATCHLIST</small><h2>Избранное</h2></div></div><div class="empty large">Пока ничего нет.<br><span>Сохранение отдельных NFT добавим следующим этапом.</span></div></section>
   </main>
-  <footer><span>GIFT HUNTER</span><span>BUILT FOR TON</span></footer>
+  <footer><span>GIFT HUNTER</span><span>TON NETWORK</span></footer>
 </div>
 <script src="/assets/app.js"></script>
 </body>
