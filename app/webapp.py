@@ -25,7 +25,6 @@ def verify_init_data(init_data: str, token: str):
         data_check = "\n".join(
             f"{key}={value}" for key, value in sorted(values.items())
         )
-        # Telegram: HMAC key is the literal WebAppData, message is the bot token.
         secret = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
         calculated = hmac.new(secret, data_check.encode(), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(calculated, received):
@@ -65,7 +64,7 @@ def create_app(db):
         return {
             "user_id": user_id,
             "settings": await db.get_user(user_id),
-            "events": await db.get_events(60),
+            "events": await db.get_events(60, user_id),
             "watches": await db.get_watches_for_chat(user_id),
         }
 
@@ -101,11 +100,13 @@ def create_app(db):
             if not value.isdigit():
                 raise HTTPException(400, "Для пользователя нужен числовой Telegram ID")
         elif kind == "chat":
-            if not value.startswith("@"):
+            if not value.startswith("@") or len(value) < 3:
                 raise HTTPException(400, "Для канала нужен @username")
         else:
             raise HTTPException(400, "Тип цели должен быть user или chat")
-        await db.add_watch(user_id, kind, value)
+        watch = await db.add_watch(user_id, kind, value)
+        if watch is None:
+            raise HTTPException(400, "Можно отслеживать не более 10 целей на один аккаунт")
         return {"ok": True, "watches": await db.get_watches_for_chat(user_id)}
 
     @app.delete("/api/watches")
@@ -115,6 +116,8 @@ def create_app(db):
         authorization: str | None = Header(default=None),
     ):
         user_id = await current_user(authorization)
+        if target_type not in {"user", "chat"}:
+            raise HTTPException(400, "Недопустимый тип цели")
         await db.remove_watch(user_id, target_type, target_value)
         return {"ok": True, "watches": await db.get_watches_for_chat(user_id)}
 
