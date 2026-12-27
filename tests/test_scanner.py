@@ -71,6 +71,31 @@ class TonOwnerDisplayTests(unittest.TestCase):
         self.assertTrue(prepared["image_url"].startswith("https://"))
         self.assertEqual(prepared["owner_address"], item["real_owner"])
 
+    def test_toncenter_metadata_map_is_used_when_item_content_is_sparse(self):
+        item = {
+            "address": "0:" + ("e" * 64),
+            "collection_address": next(iter(COLLECTIONS)),
+            "index": "99",
+            "owner_address": self.wallet,
+            "content": {},
+        }
+        metadata = {
+            "is_indexed": True,
+            "token_info": [{
+                "name": "Gift #99",
+                "image": "https://example.com/gift.png",
+                "extra": {
+                    "attributes": [
+                        {"trait_type": "Model", "value": "Golden"},
+                    ]
+                },
+            }],
+        }
+        prepared = TonNftScanner.gift_metadata(item, "Gift Collection", metadata)
+        self.assertEqual(prepared["gift_name"], "Gift #99")
+        self.assertEqual(prepared["image_url"], "https://example.com/gift.png")
+        self.assertEqual(prepared["model_name"], "Golden")
+
     def test_default_collection_registry_is_not_empty(self):
         self.assertGreater(len(COLLECTIONS), 50)
 
