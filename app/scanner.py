@@ -25,6 +25,8 @@ def owner_identity_from_dns(owner_address: str, payload: dict):
         "label": "Публичный профиль не найден",
         "link": wallet_url,
         "link_text": "Открыть кошелёк",
+        "username": None,
+        "domain": None,
     }
 
     records = (payload or {}).get("records") or []
@@ -38,6 +40,8 @@ def owner_identity_from_dns(owner_address: str, payload: dict):
                     "label": f"@{username}",
                     "link": f"https://t.me/{username}",
                     "link_text": "Открыть Telegram",
+                    "username": username,
+                    "domain": domain,
                 }))
         elif domain.endswith(".ton"):
             if re.fullmatch(r"[a-z0-9-]{1,63}\.ton", domain):
@@ -45,6 +49,8 @@ def owner_identity_from_dns(owner_address: str, payload: dict):
                     "label": domain,
                     "link": wallet_url,
                     "link_text": "Открыть кошелёк",
+                    "username": None,
+                    "domain": domain,
                 }))
 
     if not candidates:
@@ -158,6 +164,13 @@ class TonNftScanner:
     async def send_new_event(self, item):
         owner_address = str(item.get("new_owner") or "")
         owner_info = await self.resolve_owner(owner_address)
+        if owner_address:
+            await self.db.set_wallet_identity(
+                owner_address, owner_info.get("username"), owner_info.get("domain"), owner_info.get("link")
+            )
+        await self.db.update_gift_item_owner(
+            str(item.get("nft_address") or ""), owner_address
+        )
         data = ton_event_fields(item, owner_info)
         basis = f"ton:{data['nft_address']}:{data['transaction_lt']}:{data['owner_address']}"
         event_key = hashlib.sha256(basis.encode()).hexdigest()
@@ -212,6 +225,109 @@ class TonNftScanner:
         if max_lt > int(cursor):
             await self.db.set_state(cursor_key, str(max_lt))
 
+    @staticmethod
+    def gift_metadata(item: dict, collection_name: str):
+        content = item.get("content") or {}
+        if isinstance(content, str):
+            try:
+                content = json.loads(content)
+            except (TypeError, ValueError):
+                content = {}
+        if not isinstance(content, dict):
+            content = {}
+
+        name = str(content.get("name") or "").strip()
+        image_url = str(content.get("image") or content.get("image_url") or "").strip()
+        if image_url.startswith("ipfs://"):
+            image_url = "https://ipfs.io/ipfs/" + image_url[len("ipfs://"):].lstrip("/")
+        attributes = content.get("attributes") or []
+        if not isinstance(attributes, list):
+            attributes = []
+        traits = {}
+        for attribute in attributes:
+            if isinstance(attribute, dict):
+                trait = str(attribute.get("trait_type") or attribute.get("trait") or "").strip().lower()
+                value = attribute.get("value")
+                if trait and value is not None:
+                    traits[trait] = str(value)
+        model_name = traits.get("model")
+        model_rarity = (
+            traits.get("model rarity")
+            or traits.get("rarity")
+            or traits.get("model_rarity")
+        )
+        backdrop_name = traits.get("backdrop")
+        item_index = str(item.get("index") or "")
+        if not name:
+            name = f"{collection_name} #{item_index}" if item_index else collection_name
+        return {
+            "nft_address": str(item.get("address") or ""),
+            "collection_address": str(item.get("collection_address") or "").lower(),
+            "collection_name": collection_name,
+            "item_index": item_index,
+            "gift_name": name,
+            "image_url": image_url or None,
+            "model_name": model_name,
+            "model_rarity": model_rarity,
+            "backdrop_name": backdrop_name,
+            "owner_address": str(item.get("owner_address") or item.get("real_owner") or ""),
+            "last_transaction_lt": str(item.get("last_transaction_lt") or ""),
+        }
+
+    async def scan_holder_collection_page(self, scope: str):
+        offset_key = f"gift_items_offset:{scope}"
+        try:
+            offset = int(await self.db.get_state(offset_key) or 0)
+        except (TypeError, ValueError):
+            offset = 0
+        payload = await self.request(
+            {"collection_address": scope, "limit": 1000, "offset": offset},
+            endpoint="/nft/items",
+        )
+        if payload is None:
+            return
+        rows = (payload or {}).get("nft_items") or []
+        if not rows:
+            await self.db.set_state(offset_key, "0")
+            return
+
+        collection_name = COLLECTIONS.get(scope.lower(), "Telegram Gift")
+        for item in rows:
+            prepared = self.gift_metadata(item, collection_name)
+            if prepared["nft_address"]:
+                await self.db.upsert_gift_item(prepared)
+
+        next_offset = 0 if len(rows) < 1000 else offset + len(rows)
+        await self.db.set_state(offset_key, str(next_offset))
+        log.info(
+            "Indexed %s current gift holders from collection %s (offset %s)",
+            len(rows), collection_name, offset,
+        )
+
+    async def process_one_wallet_identity(self):
+        owner_address = await self.db.get_next_unchecked_wallet()
+        if not owner_address:
+            return
+        owner_info = await self.resolve_owner(owner_address)
+        await self.db.set_wallet_identity(
+            owner_address,
+            owner_info.get("username"),
+            owner_info.get("domain"),
+            owner_info.get("link"),
+        )
+
+    async def scan_one_holder_collection(self, scopes: list[str]):
+        if not scopes:
+            return
+        try:
+            cursor = int(await self.db.get_state("gift_items_scope_cursor") or 0)
+        except (TypeError, ValueError):
+            cursor = 0
+        index = cursor % len(scopes)
+        scope = scopes[index]
+        await self.db.set_state("gift_items_scope_cursor", str((index + 1) % len(scopes)))
+        await self.scan_holder_collection_page(scope)
+
     async def run(self):
         self.session = aiohttp.ClientSession(headers={"accept": "application/json"})
         try:
@@ -227,6 +343,13 @@ class TonNftScanner:
                         raise
                     except Exception:
                         log.exception("TON NFT scan failed for %s", scope)
+                try:
+                    await self.scan_one_holder_collection(scopes)
+                    await self.process_one_wallet_identity()
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    log.exception("Gift holder inventory update failed")
                 await asyncio.sleep(self.poll_seconds)
         finally:
             await self.session.close()
