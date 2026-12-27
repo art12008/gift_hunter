@@ -1,65 +1,82 @@
-# Gift Hunter
+# Gift Hunter Bot + Telegram Mini App
 
-Telegram-бот и Mini App для наблюдения за публичными NFT-переводами в блокчейне TON.
+Telegram-бот и Mini App для двух конкретных источников событий: публичные NFT-переводы в TON и изменения списка collectible-подарков у явно добавленных Telegram-пользователей или публичных каналов.
 
-## Возможности текущей версии
+## Что реализовано
 
-- Telegram-бот на aiogram 3.
-- Telegram Mini App с лентой событий и настройками уведомлений.
-- Получение NFT-переводов через публичный TON Center API v3 без API-ключа.
-- SQLite для настроек, состояния сканера и истории событий.
-- Фильтрация по адресам NFT-коллекций через переменную GIFT_COLLECTIONS.
-- Проверка подписи initData Telegram перед доступом к API Mini App.
+- Telegram-бот на aiogram 3 с уведомлениями и командами.
+- Telegram Mini App с лентой событий, фильтрами, настройками и watchlist.
+- TON Center API v3 без ключа для NFT-переводов. Частота регулируется через \`POLL_SECONDS\`.
+- Telegram Bot API \`getUserGifts\` / \`getChatGifts\` для мониторинга отдельных user ID и публичных каналов.
+- Сравнение снимков gift-list: новые unique/collectible gifts создают событие и уведомление.
+- SQLite с хранимым курсором, историей и снимками watchlist.
+- Telegram \`initData\` проверяется на сервере.
+- Dockerfile и Railway Blueprint config для развёртывания.
 
-## Ограничения
+## Важное ограничение по апгрейдам
 
-Эта версия фиксирует публичные NFT-переводы TON. Она не гарантирует обнаружение нажатия Telegram-кнопки Upgrade, не раскрывает Telegram username владельца и не предоставляет достоверные оценки редкости или цены.
+У Telegram Bot API нет глобальной ленты апгрейдов всех пользователей. \`getUserGifts\` требует числовой \`user_id\`, а \`getChatGifts\` — ID или username канала. Поэтому бот может отслеживать только профили/каналы, добавленные пользователем.
 
-Если GIFT_COLLECTIONS пуст, сканер учитывает все NFT-переводы, доступные API, а не только Telegram Gifts. Чтобы сузить мониторинг, укажи адреса нужных коллекций через запятую.
+Если в списке профиля появился новый unique gift, код фиксирует это как \`new collectible\`. Bot API не передаёт в ответе \`getUserGifts\` причину появления: это может быть апгрейд, перевод или покупка. Поэтому приложение не помечает такое событие как гарантированный upgrade.
 
-Публичный доступ к TON Center API v3 без ключа ограничен примерно 1 запросом в секунду. В проекте установлен интервал опроса 15 секунд. Лимиты и доступность сервиса могут меняться.
+Блокчейн TON показывает NFT-переводы после появления NFT в сети, но не сам факт нажатия кнопки Upgrade внутри Telegram. Числовой Telegram user ID нельзя заменить на @username в команде \`/watchuser\`.
 
-## Установка
+## Команды бота
 
-Нужен Python 3.11 или новее.
+- \`/start\` — открыть главное меню.
+- \`/watchuser 123456789\` — добавить конкретный Telegram user ID в мониторинг.
+- \`/watchchannel @channelname\` — добавить публичный канал.
+- \`/watches\` — показать список целей.
+- \`/unwatch user:123456789\` — удалить пользователя.
+- \`/unwatch chat:@channelname\` — удалить канал.
+- \`/pause\` и \`/resume\` — выключить/включить уведомления.
+- \`/types\` и \`/settypes all|transfer|unique\` — настроить тип событий.
 
-    python -m venv .venv
+После добавления цели создаётся первый снимок. Старые unique-подарки не рассылаются задним числом; уведомления приходят при следующих изменениях.
 
-На macOS/Linux:
+## Локальный запуск
 
-    source .venv/bin/activate
+Нужен Python 3.11+.
 
-На Windows PowerShell:
+\`\`\`bash
+python -m venv .venv
+# macOS/Linux
+source .venv/bin/activate
+# Windows PowerShell
+# .venv\\Scripts\\Activate.ps1
+pip install -r requirements.txt
+cp .env.example .env
+\`\`\`
 
-    .venv\Scripts\Activate.ps1
+Заполни \`BOT_TOKEN\` в локальном \`.env\`, затем выполни:
 
-Затем:
-
-    pip install -r requirements.txt
-    cp .env.example .env
-
-Заполни BOT_TOKEN в локальном файле .env, затем запусти:
-
-    python main.py
-
-Приложение поднимет Telegram-бота и HTTP-сервер Mini App на порту PORT (по умолчанию 8000).
+\`\`\`bash
+python main.py
+\`\`\`
 
 ## Переменные окружения
 
-- BOT_TOKEN — новый токен бота от @BotFather, обязателен.
-- WEBAPP_URL — публичный HTTPS-адрес Mini App.
-- TON_API_BASE — адрес TON Center API v3.
-- GIFT_COLLECTIONS — адреса NFT-коллекций через запятую, необязательно.
-- POLL_SECONDS — интервал опроса, минимум 15 секунд.
-- PORT — порт HTTP-сервера, по умолчанию 8000.
-- DATABASE_PATH — путь к SQLite.
+- \`BOT_TOKEN\` — новый токен от @BotFather.
+- \`WEBAPP_URL\` — HTTPS URL Mini App.
+- \`TON_API_BASE\` — по умолчанию \`https://toncenter.com/api/v3\`.
+- \`GIFT_COLLECTIONS\` — необязательные адреса NFT-коллекций через запятую.
+- \`POLL_SECONDS\` — интервал TON-сканера, минимум 15 секунд.
+- \`TELEGRAM_GIFT_POLL_SECONDS\` — интервал проверки watchlist, минимум 60 секунд.
+- \`DATABASE_PATH\` — путь к SQLite. На Railway укажи \`/data/gift_hunter.sqlite3\` и подключи Volume к \`/data\`.
+- \`PORT\` — порт HTTP-сервера; Railway задаёт переменную автоматически.
 
-## Публикация Mini App
+## Развёртывание Railway
 
-Разверни приложение на хостинге с HTTPS, установи переменные окружения и укажи домен Mini App в настройках бота через @BotFather. WEBAPP_URL должен совпадать с публичным URL приложения.
+1. Подключи GitHub-репозиторий \`art12008/gift_hunter\` к Railway как новый проект/service.
+2. Railway обнаружит Dockerfile и соберёт приложение.
+3. Создай Volume и смонтируй его в \`/data\`.
+4. Добавь переменные \`BOT_TOKEN\` и \`DATABASE_PATH=/data/gift_hunter.sqlite3\`.
+5. Сгенерируй публичный домен в Networking. Railway выдаёт HTTPS для \`*.up.railway.app\`.
+6. Скопируй домен в \`WEBAPP_URL\` в формате \`https://...\` и перезапусти deploy.
+7. В @BotFather настрой Mini App, указав тот же HTTPS URL.
+
+Секреты вводятся в Variables/Secrets хостинга. Не добавляй \`.env\` или токен в GitHub.
 
 ## Безопасность
 
-- Не коммить .env, токен бота, приватные ключи или другие секреты.
-- В репозитории есть только .env.example с заглушкой.
-- Если токен уже публиковался в чате или репозитории, отзови его через @BotFather и выпусти новый.
+Если токен когда-либо публиковался в чате или репозитории, отзови его через @BotFather и выпусти новый. Не отправляй токен в этот чат.
