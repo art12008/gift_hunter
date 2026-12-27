@@ -3,6 +3,8 @@ import hashlib
 
 import aiosqlite
 
+from app.gift_collections import COLLECTIONS
+
 
 class Database:
     def __init__(self, path: str):
@@ -154,12 +156,20 @@ class Database:
             return cursor.rowcount > 0
 
     async def get_events(self, limit: int = 50, chat_id: int | None = None):
+        allowed_collections = tuple(address.lower() for address in COLLECTIONS)
+        placeholders = ",".join("?" for _ in allowed_collections)
+        query = (
+            "SELECT id,event_type,name,collection,owner,price,link,created_at,owner_link,owner_link_text "
+            "FROM events "
+            "WHERE (recipient_chat_id IS NULL OR recipient_chat_id=?) "
+            "AND (event_type != 'nft_transfer' OR collection NOT LIKE '%:%' "
+            f"OR lower(collection) IN ({placeholders})) "
+            "ORDER BY id DESC LIMIT ?"
+        )
         async with aiosqlite.connect(self.path) as db:
             cursor = await db.execute(
-                "SELECT id,event_type,name,collection,owner,price,link,created_at,owner_link,owner_link_text "
-                "FROM events WHERE recipient_chat_id IS NULL OR recipient_chat_id=? "
-                "ORDER BY id DESC LIMIT ?",
-                (chat_id, limit),
+                query,
+                (chat_id, *allowed_collections, limit),
             )
             rows = await cursor.fetchall()
             fields = [
