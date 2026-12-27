@@ -234,7 +234,7 @@ class TonNftScanner:
             await self.db.set_state(cursor_key, str(max_lt))
 
     @staticmethod
-    def gift_metadata(item: dict, collection_name: str):
+    def gift_metadata(item: dict, collection_name: str, metadata_entry: dict | None = None):
         content = item.get("content") or {}
         if isinstance(content, str):
             try:
@@ -244,11 +244,22 @@ class TonNftScanner:
         if not isinstance(content, dict):
             content = {}
 
+        metadata_entry = metadata_entry or {}
+        token_info = metadata_entry.get("token_info") or []
+        token_metadata = token_info[0] if token_info and isinstance(token_info[0], dict) else {}
+        merged_content = dict(token_metadata)
+        merged_content.update(content)
+        content = merged_content
+
         name = str(content.get("name") or "").strip()
         image_url = str(content.get("image") or content.get("image_url") or "").strip()
         if image_url.startswith("ipfs://"):
             image_url = "https://ipfs.io/ipfs/" + image_url[len("ipfs://"):].lstrip("/")
         attributes = content.get("attributes") or []
+        if not attributes:
+            extra = content.get("extra") or {}
+            if isinstance(extra, dict):
+                attributes = extra.get("attributes") or []
         if not isinstance(attributes, list):
             attributes = []
         traits = {}
@@ -300,8 +311,15 @@ class TonNftScanner:
             return
 
         collection_name = COLLECTIONS.get(scope.lower(), "Telegram Gift")
+        metadata_map = (payload or {}).get("metadata") or {}
         for item in rows:
-            prepared = self.gift_metadata(item, collection_name)
+            item_address = str(item.get("address") or "")
+            metadata_entry = (
+                metadata_map.get(item_address)
+                or metadata_map.get(item_address.lower())
+                or {}
+            )
+            prepared = self.gift_metadata(item, collection_name, metadata_entry)
             if prepared["nft_address"]:
                 await self.db.upsert_gift_item(prepared)
 
