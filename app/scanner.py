@@ -40,7 +40,7 @@ def owner_identity_from_dns(owner_address: str, payload: dict):
                     "link_text": "Открыть Telegram",
                 }))
         elif domain.endswith(".ton"):
-            if re.fullmatch(r"[a-z0-9-]{1,63}\\.ton", domain):
+            if re.fullmatch(r"[a-z0-9-]{1,63}\.ton", domain):
                 candidates.append((1, {
                     "label": domain,
                     "link": wallet_url,
