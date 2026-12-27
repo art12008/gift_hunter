@@ -19,22 +19,31 @@
   </header>
 
   <section class="intro">
-    <div class="eyebrow">NFT ACTIVITY</div>
-    <h1>Подарки и их владельцы</h1>
-    <p>Показываем переводы коллекционных Telegram-подарков. Публичные имена владельцев добавляем, когда они доступны.</p>
-    <div class="intro-stat"><small>СОБЫТИЙ В ЛЕНТЕ</small><strong id="eventCount">—</strong></div>
+    <div class="eyebrow">GIFT OWNER SEARCH</div>
+    <h1>Кто владеет подарками</h1>
+    <p>Показываем Telegram-профили, связанные с TON-кошельками, и найденные у них подарки из выбранных коллекций.</p>
+    <div class="intro-stat"><small>НАЙДЕНО ПРОФИЛЕЙ</small><strong id="holderCount">—</strong></div>
   </section>
 
   <nav>
-    <button class="tab active" data-tab="feed">События</button>
+    <button class="tab active" data-tab="holdersPanel">Владельцы</button>
+    <button class="tab" data-tab="feed">Переводы</button>
     <button class="tab" data-tab="monitor">Настройки</button>
   </nav>
 
   <main>
-    <section id="feed" class="panel active">
+    <section id="holdersPanel" class="panel active">
       <div class="section-head">
-        <div><small class="eyebrow">TELEGRAM COLLECTIBLE GIFTS</small><h2>Последние переводы</h2></div>
+        <div><small class="eyebrow">PUBLIC TELEGRAM PROFILES</small><h2>Владельцы подарков</h2></div>
         <button class="refresh" id="refresh" aria-label="Обновить">↻</button>
+      </div>
+      <div id="holders" class="holders"><div class="empty">Собираем список владельцев…</div></div>
+      <div class="note">Здесь показываются только кошельки, для которых найдена публичная привязка TON DNS к Telegram username. Обновление идёт постепенно, без платных API.</div>
+    </section>
+
+    <section id="feed" class="panel">
+      <div class="section-head">
+        <div><small class="eyebrow">TON BLOCKCHAIN</small><h2>Последние переводы</h2></div>
       </div>
       <div class="filters">
         <button class="chip selected" data-filter="all">Все</button>
@@ -45,14 +54,10 @@
     </section>
 
     <section id="monitor" class="panel">
-      <div class="section-head"><div><small class="eyebrow">НАСТРОЙКИ</small><h2>Уведомления</h2></div></div>
-      <div class="setting-card">
-        <div><b>Получать уведомления</b><p>Включить или отключить сообщения от бота.</p></div>
-        <label class="switch"><input id="enabled" type="checkbox" checked><span></span></label>
-      </div>
+      <div class="section-head"><div><small class="eyebrow">НАСТРОЙКИ</small><h2>Что искать</h2></div></div>
       <div class="setting-card stacked gift-picker">
         <b>Какие подарки искать</b>
-        <p>Выбери конкретные коллекции Telegram Gifts или оставь все известные коллекции.</p>
+        <p>Отметь нужные коллекции или оставь все известные коллекции.</p>
         <div class="gift-mode">
           <label><input type="radio" name="giftMode" value="all" checked> Все подарки</label>
           <label><input type="radio" name="giftMode" value="selected"> Только выбранные</label>
@@ -66,14 +71,17 @@
           </div>
           <div id="collectionList" class="collection-list"></div>
         </div>
-        <div class="note">При выборе отдельных коллекций сканер будет искать переводы только в них. Сейчас фильтр работает по коллекции подарка, не по модели или редкости.</div>
+        <div class="note">Фильтр работает по коллекциям. Модель, фон и редкость будут показаны, только если они доступны в метаданных NFT.</div>
         <button class="primary" id="saveGiftPrefs">Сохранить выбор подарков</button>
         <div id="giftPrefsStatus" class="save-status"></div>
       </div>
 
+      <div class="setting-card">
+        <div><b>Уведомления</b><p>Получать новые переводы в Telegram.</p></div>
+        <label class="switch"><input id="enabled" type="checkbox" checked><span></span></label>
+      </div>
       <div class="setting-card stacked">
-        <b>Какие события присылать</b>
-        <p>По умолчанию отслеживаются переводы Telegram-подарков.</p>
+        <b>Тип уведомлений</b>
         <select id="eventTypes">
           <option value="all">Переводы и новые collectible</option>
           <option value="transfer">Только переводы Telegram-подарков</option>
@@ -84,27 +92,23 @@
       </div>
 
       <details class="advanced">
-        <summary>Дополнительный мониторинг профилей и каналов</summary>
+        <summary>Дополнительное отслеживание профиля или канала</summary>
         <div class="advanced-body">
           <div class="setting-card stacked">
             <b>Telegram-профиль</b>
-            <p>Нужен числовой user ID. Обычный @username Bot API здесь не принимает.</p>
+            <p>Нужен числовой user ID.</p>
             <div class="add-row"><input id="userId" inputmode="numeric" placeholder="Telegram user ID"><button id="addUser">Добавить</button></div>
           </div>
           <div class="setting-card stacked">
             <b>Публичный канал</b>
-            <p>Укажи username канала.</p>
             <div class="add-row"><input id="channelName" placeholder="@channelname"><button id="addChannel">Добавить</button></div>
           </div>
           <div class="watchlist" id="watchlist"><div class="empty">Пока нет целей.</div></div>
-          <div class="note">Bot API не даёт глобальную ленту апгрейдов всех пользователей. Профили и каналы нужно добавлять отдельно.</div>
         </div>
       </details>
-
-      <div class="note owner-note">Адрес кошелька не раскрывает Telegram-аккаунт. Мы пытаемся найти публичное имя через TON DNS. Если такой привязки нет, будет ссылка на кошелёк, а не выдуманный контакт.</div>
     </section>
   </main>
-  <footer><span>GIFT HUNTER</span><span>TON NETWORK</span></footer>
+  <footer><span>GIFT HUNTER</span><span>FREE TON INDEX</span></footer>
 </div>
 <script src="/assets/app.js"></script>
 </body>
