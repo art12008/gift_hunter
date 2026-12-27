@@ -146,7 +146,10 @@ class TonNftScanner:
         return info
 
     async def initialize_cursor(self, scope):
-        payload = await self.request({"limit": 1, "sort": "desc"})
+        params = {"limit": 1, "sort": "desc"}
+        if scope != "all":
+            params["collection_address"] = scope
+        payload = await self.request(params)
         rows = (payload or {}).get("nft_transfers") or []
         last_lt = max((int(row.get("transaction_lt") or 0) for row in rows), default=0)
         await self.db.set_state(f"ton_nft_last_lt:{scope}", str(last_lt))
@@ -161,8 +164,11 @@ class TonNftScanner:
         if not await self.db.add_event(data, event_key):
             return
         message = ton_event_text(data)
-        for chat_id, event_types in await self.db.get_users():
+        collection_address = data["collection_address"].lower()
+        for chat_id, event_types, collection_mode, selected_collections in await self.db.get_users():
             if event_types not in {"all", "transfer"}:
+                continue
+            if collection_mode == "selected" and collection_address not in selected_collections:
                 continue
             try:
                 await self.bot.send_message(
@@ -208,12 +214,12 @@ class TonNftScanner:
 
     async def run(self):
         self.session = aiohttp.ClientSession(headers={"accept": "application/json"})
-        scopes = self.collection_addresses or list(COLLECTIONS.keys())
         try:
-            for scope in scopes:
-                if await self.db.get_state(f"ton_nft_last_lt:{scope}") is None:
-                    await self.initialize_cursor(scope)
             while True:
+                scopes = self.collection_addresses or await self.db.get_active_collection_scopes()
+                for scope in scopes:
+                    if await self.db.get_state(f"ton_nft_last_lt:{scope}") is None:
+                        await self.initialize_cursor(scope)
                 for scope in scopes:
                     try:
                         await self.scan_scope(scope)
