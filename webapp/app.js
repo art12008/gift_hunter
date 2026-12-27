@@ -19,28 +19,52 @@ function eventKind(item) {
   return item.event_type === "telegram_unique_gift" ? "unique" : "transfer";
 }
 
+function isWalletAddress(value) {
+  return /^(?:-?\\d+:)?[a-f0-9]{64}$/i.test(String(value || "").trim());
+}
+
 function renderEvents() {
   const list = events.filter((item) => filter === "all" || eventKind(item) === filter);
   $("#eventCount").textContent = String(events.length);
   if (!list.length) {
-    $("#events").innerHTML = '<div class="empty">Событий пока нет.</div>';
+    $("#events").innerHTML = '<div class="empty">Подходящих событий пока нет.</div>';
     return;
   }
   $("#events").innerHTML = list.map((item) => {
     const unique = eventKind(item) === "unique";
-    const label = unique ? "NEW COLLECTIBLE" : "NFT TRANSFER";
-    let meta = "";
-    if (item.collection) meta += '<span>◈ ' + esc(item.collection) + "</span>";
-    if (item.price) meta += "<span>" + (unique ? "№ " : "LT: ") + esc(String(item.price).replace(/^#/, "")) + "</span>";
-    if (item.owner) meta += "<span>" + esc(item.owner) + "</span>";
-    let link = item.link
-      ? '<a href="' + esc(item.link) + '" target="_blank" rel="noopener">Открыть ↗</a>'
+    const label = unique ? "NEW COLLECTIBLE" : "TELEGRAM GIFT";
+    let title = item.name || "Telegram Gift";
+    if (/^TON NFT/i.test(title)) title = "Telegram Gift · NFT";
+    let collection = item.collection || "";
+    if (isWalletAddress(collection)) collection = "Telegram Gift";
+    const meta = collection && collection !== title
+      ? '<div class="event-meta"><span>◈ ' + esc(collection) + "</span></div>"
+      : "";
+
+    let owner = String(item.owner || "");
+    let ownerUrl = String(item.owner_link || "");
+    let ownerAction = String(item.owner_link_text || "");
+    if (isWalletAddress(owner)) {
+      ownerUrl = ownerUrl || ("https://tonviewer.com/" + encodeURIComponent(owner));
+      ownerAction = ownerAction || "Открыть кошелёк";
+      owner = "Публичный профиль не найден";
+    }
+    if (!owner) owner = "Неизвестный владелец";
+    const ownerLink = ownerUrl
+      ? '<a class="owner-link" href="' + esc(ownerUrl) + '" target="_blank" rel="noopener">' +
+        esc(ownerAction || "Открыть профиль") + ' ↗</a>'
+      : "";
+    const nftLink = item.link
+      ? '<a class="nft-link" href="' + esc(item.link) + '" target="_blank" rel="noopener">Открыть подарок ↗</a>'
       : "";
     return '<article class="event"><div class="event-top"><div class="event-name">' +
-      esc(item.name || "Telegram Gift NFT") +
+      esc(title) +
       '</div><span class="event-type' + (unique ? " unique" : "") + '">' +
-      label + '</span></div><div class="event-meta">' + meta + "</div>" +
-      link + '<small class="event-date">' + esc(item.created_at || "") +
+      label + '</span></div>' + meta +
+      '<div class="event-owner"><span>Владелец: <b>' + esc(owner) +
+      '</b></span>' + ownerLink + '</div>' +
+      '<div class="event-actions">' + nftLink + '</div>' +
+      '<small class="event-date">' + esc(item.created_at || "") +
       "</small></article>";
   }).join("");
 }
