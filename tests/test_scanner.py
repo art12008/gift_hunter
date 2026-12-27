@@ -2,7 +2,7 @@ import re
 import unittest
 
 from app.gift_collections import COLLECTIONS
-from app.scanner import owner_identity_from_dns, ton_event_fields, ton_event_text
+from app.scanner import TonNftScanner, owner_identity_from_dns, ton_event_fields, ton_event_text
 
 
 class TonOwnerDisplayTests(unittest.TestCase):
@@ -45,6 +45,31 @@ class TonOwnerDisplayTests(unittest.TestCase):
         self.assertIn("Публичный профиль не найден", message)
         visible_text = re.sub(r"<[^>]*>", "", message)
         self.assertNotIn(self.wallet, visible_text)
+
+    def test_nft_metadata_is_used_for_holder_cards(self):
+        item = {
+            "address": "0:" + ("c" * 64),
+            "collection_address": next(iter(COLLECTIONS)),
+            "index": "27",
+            "owner_address": self.wallet,
+            "real_owner": "0:" + ("d" * 64),
+            "content": {
+                "name": "Plush Pepe #27",
+                "image": "ipfs://bafybeigdyrzt",
+                "attributes": [
+                    {"trait_type": "Model", "value": "Classic"},
+                    {"trait_type": "Backdrop", "value": "Onyx Black"},
+                    {"trait_type": "Model rarity", "value": "0.5%"},
+                ],
+            },
+        }
+        prepared = TonNftScanner.gift_metadata(item, "Plush Pepes")
+        self.assertEqual(prepared["gift_name"], "Plush Pepe #27")
+        self.assertEqual(prepared["model_name"], "Classic")
+        self.assertEqual(prepared["model_rarity"], "0.5%")
+        self.assertEqual(prepared["backdrop_name"], "Onyx Black")
+        self.assertTrue(prepared["image_url"].startswith("https://"))
+        self.assertEqual(prepared["owner_address"], item["real_owner"])
 
     def test_default_collection_registry_is_not_empty(self):
         self.assertGreater(len(COLLECTIONS), 50)
