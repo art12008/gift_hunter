@@ -29,7 +29,8 @@ function isWalletAddress(value) {
 
 function renderEvents() {
   const list = events.filter((item) => filter === "all" || eventKind(item) === filter);
-  $("#eventCount").textContent = String(events.length);
+  const eventCount = $("#eventCount");
+  if (eventCount) eventCount.textContent = String(events.length);
   if (!list.length) {
     $("#events").innerHTML = '<div class="empty">Подходящих событий пока нет.</div>';
     return;
