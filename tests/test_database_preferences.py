@@ -72,6 +72,10 @@ class CollectionPreferenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(results[0]["gift_name"], "Test Gift #42")
         self.assertEqual(results[0]["owner_link"], "https://t.me/giftcollector")
         self.assertIsNone(await self.db.get_next_unchecked_wallet())
+        status = await self.db.get_holder_index_status(self.user_id)
+        self.assertEqual(status["indexed_items"], 1)
+        self.assertEqual(status["wallets_checked"], 1)
+        self.assertEqual(status["profiles_found"], 1)
 
         await self.db.set_collection_preferences(self.user_id, "selected", [self.second])
         self.assertEqual(await self.db.get_found_gift_items(self.user_id), [])
