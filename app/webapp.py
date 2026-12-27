@@ -68,6 +68,7 @@ def create_app(db):
             "settings": await db.get_user(user_id),
             "events": await db.get_events(60, user_id),
             "holders": await db.get_found_gift_items(user_id, 500),
+            "holder_index_status": await db.get_holder_index_status(user_id),
             "watches": await db.get_watches_for_chat(user_id),
             "collections": [
                 {"address": address, "name": name}
