@@ -203,9 +203,12 @@ class Database:
     ):
         async with aiosqlite.connect(self.path) as db:
             await db.execute(
-                "UPDATE gift_wallets SET username=?,domain=?,owner_link=?,checked_at=CURRENT_TIMESTAMP "
-                "WHERE owner_address=?",
-                (username, domain, owner_link, owner_address),
+                "INSERT INTO gift_wallets(owner_address,username,domain,owner_link,checked_at) "
+                "VALUES(?,?,?,?,CURRENT_TIMESTAMP) "
+                "ON CONFLICT(owner_address) DO UPDATE SET "
+                "username=excluded.username,domain=excluded.domain,owner_link=excluded.owner_link,"
+                "checked_at=CURRENT_TIMESTAMP",
+                (owner_address, username, domain, owner_link),
             )
             await db.commit()
 
