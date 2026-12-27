@@ -22,18 +22,43 @@ logging.basicConfig(
 )
 
 
-async def main():
-    token = os.getenv("BOT_TOKEN", "").strip()
-    if not token or token.startswith("PASTE_"):
-        raise RuntimeError("Заполни BOT_TOKEN в переменных окружения хостинга")
+def make_web_server(db):
+    host = os.getenv("HOST", "0.0.0.0")
+    port = int(os.getenv("PORT", "8000"))
+    return uvicorn.Server(
+        uvicorn.Config(
+            create_app(db),
+            host=host,
+            port=port,
+            log_level="info",
+        )
+    )
 
-    bot = Bot(token=token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
-    dp = Dispatcher()
+
+async def main():
     database_path = os.getenv("DATABASE_PATH", "gift_hunter.sqlite3")
-    if os.path.dirname(database_path):
-        os.makedirs(os.path.dirname(database_path), exist_ok=True)
+    directory = os.path.dirname(database_path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+
     db = Database(database_path)
     await db.init()
+    server = make_web_server(db)
+
+    token = os.getenv("BOT_TOKEN", "").strip()
+    if not token or token.startswith("PASTE_"):
+        logging.warning(
+            "BOT_TOKEN is not set. Mini App web server and health-check are running; "
+            "add BOT_TOKEN to the host's secret variables and restart to enable the bot."
+        )
+        await server.serve()
+        return
+
+    bot = Bot(
+        token=token,
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+    )
+    dp = Dispatcher()
     dp["db"] = db
     dp.include_router(router)
 
@@ -53,14 +78,9 @@ async def main():
         db=db,
         poll_seconds=max(60, int(os.getenv("TELEGRAM_GIFT_POLL_SECONDS", "120"))),
     )
+
     ton_task = asyncio.create_task(ton_scanner.run(), name="ton-nft-scanner")
     gifts_task = asyncio.create_task(gift_scanner.run(), name="telegram-gift-scanner")
-
-    host = os.getenv("HOST", "0.0.0.0")
-    port = int(os.getenv("PORT", "8000"))
-    server = uvicorn.Server(
-        uvicorn.Config(create_app(db), host=host, port=port, log_level="info")
-    )
     web_task = asyncio.create_task(server.serve(), name="miniapp-web-server")
 
     try:
@@ -69,7 +89,12 @@ async def main():
         server.should_exit = True
         for task in (ton_task, gifts_task):
             task.cancel()
-        await asyncio.gather(ton_task, gifts_task, web_task, return_exceptions=True)
+        await asyncio.gather(
+            ton_task,
+            gifts_task,
+            web_task,
+            return_exceptions=True,
+        )
         await bot.session.close()
 
 
