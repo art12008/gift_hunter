@@ -89,7 +89,10 @@ async def watch_user(message: Message, db):
         return
     value = parts[1]
     await db.add_user(message.chat.id)
-    await db.add_watch(message.chat.id, "user", value)
+    added = await db.add_watch(message.chat.id, "user", value)
+    if added is None:
+        await message.answer("Можно отслеживать не более 10 целей. Удали одну через /unwatch, чтобы добавить другую.")
+        return
     await message.answer(
         f"Добавил профиль <code>{value}</code>. Первый снимок списка подарков создаётся сейчас; уведомления начнутся при следующих изменениях."
     )
@@ -103,7 +106,10 @@ async def watch_channel(message: Message, db):
         return
     value = parts[1]
     await db.add_user(message.chat.id)
-    await db.add_watch(message.chat.id, "chat", value)
+    added = await db.add_watch(message.chat.id, "chat", value)
+    if added is None:
+        await message.answer("Можно отслеживать не более 10 целей. Удали одну через /unwatch, чтобы добавить другую.")
+        return
     await message.answer(
         f"Добавил канал {value}. Первый снимок списка подарков создаётся сейчас."
     )
