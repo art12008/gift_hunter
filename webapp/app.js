@@ -2,6 +2,7 @@ const tg = window.Telegram && window.Telegram.WebApp;
 if (tg) { tg.ready(); tg.expand(); }
 const $ = (selector) => document.querySelector(selector);
 let events = [];
+let holders = [];
 let watches = [];
 let collections = [];
 let collectionMode = "all";
@@ -72,6 +73,59 @@ function renderEvents() {
   }).join("");
 }
 
+function renderHolders() {
+  const groups = new Map();
+  holders.forEach((item) => {
+    const key = String(item.username || "").toLowerCase();
+    if (!key) return;
+    if (!groups.has(key)) {
+      groups.set(key, {
+        username: item.username,
+        link: item.owner_link || ("https://t.me/" + item.username),
+        gifts: []
+      });
+    }
+    groups.get(key).gifts.push(item);
+  });
+
+  const profiles = Array.from(groups.values());
+  $("#holderCount").textContent = String(profiles.length);
+  if (!profiles.length) {
+    $("#holders").innerHTML =
+      '<div class="empty">Пока нет найденных Telegram-профилей с выбранными подарками.<br>' +
+      '<span>Сканер постепенно проверяет коллекции. Первые совпадения появятся после индексации NFT и поиска публичных TON DNS-привязок.</span></div>';
+    return;
+  }
+
+  $("#holders").innerHTML = profiles.map((profile) => {
+    const gifts = profile.gifts.map((item) => {
+      const image = /^https:\/\//i.test(String(item.image_url || ""))
+        ? '<img class="gift-image" src="' + esc(item.image_url) + '" alt="" loading="lazy">'
+        : '<div class="gift-image placeholder">🎁</div>';
+      const traits = [];
+      if (item.model_name) traits.push("Модель: " + item.model_name);
+      if (item.model_rarity) traits.push("Редкость: " + item.model_rarity);
+      if (item.backdrop_name) traits.push("Фон: " + item.backdrop_name);
+      const detail = traits.length
+        ? '<small class="gift-traits">' + esc(traits.join(" · ")) + '</small>'
+        : "";
+      const nftUrl = "https://tonviewer.com/" + encodeURIComponent(item.nft_address || "");
+      return '<div class="holder-gift">' + image +
+        '<div class="gift-info"><b>' + esc(item.gift_name || item.collection_name || "Telegram Gift") +
+        '</b><small>' + esc(item.collection_name || "Telegram Gifts") +
+        (item.item_index ? " · #" + esc(item.item_index) : "") + '</small>' + detail +
+        '<a href="' + esc(nftUrl) + '" target="_blank" rel="noopener">Открыть подарок ↗</a></div></div>';
+    }).join("");
+
+    return '<article class="holder-card"><div class="holder-head"><div><b>@' +
+      esc(profile.username) + '</b><small>' + profile.gifts.length + ' ' +
+      (profile.gifts.length === 1 ? 'подарок' : 'подарков') +
+      '</small></div><a href="' + esc(profile.link) +
+      '" target="_blank" rel="noopener">Открыть профиль ↗</a></div>' +
+      '<div class="holder-gifts">' + gifts + '</div></article>';
+  }).join("");
+}
+
 function renderCollectionPicker() {
   const picker = $("#collectionPicker");
   picker.hidden = collectionMode !== "selected";
@@ -125,6 +179,7 @@ async function load() {
     if (!response.ok) throw new Error("Открой Mini App через Telegram");
     const data = await response.json();
     events = data.events || [];
+    holders = data.holders || [];
     watches = data.watches || [];
     collections = data.collections || [];
     collectionMode = data.settings.collection_mode || "all";
@@ -132,6 +187,7 @@ async function load() {
     $("#enabled").checked = data.settings.enabled;
     $("#eventTypes").value = data.settings.event_types;
     renderEvents();
+    renderHolders();
     renderWatches();
     renderCollectionPicker();
   } catch (error) {
