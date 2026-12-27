@@ -4,51 +4,91 @@ import html
 import json
 import logging
 import os
+import re
 from urllib.parse import quote
 
 import aiohttp
 
+from app.gift_collections import COLLECTIONS
+
 log = logging.getLogger(__name__)
 
 
-def ton_event_fields(item: dict):
+def owner_identity_from_dns(owner_address: str, payload: dict):
+    """Return a safe display label and best-effort public contact for a TON wallet."""
+    wallet_url = (
+        f"https://tonviewer.com/{quote(owner_address)}"
+        if owner_address
+        else "https://tonviewer.com/"
+    )
+    fallback = {
+        "label": "Публичный профиль не найден",
+        "link": wallet_url,
+        "link_text": "Открыть кошелёк",
+    }
+
+    records = (payload or {}).get("records") or []
+    candidates = []
+    for record in records:
+        domain = str(record.get("domain") or "").strip().lower().rstrip(".")
+        if domain.endswith(".t.me"):
+            username = domain[:-5]
+            if re.fullmatch(r"[a-z0-9_]{1,32}", username):
+                candidates.append((0, {
+                    "label": f"@{username}",
+                    "link": f"https://t.me/{username}",
+                    "link_text": "Открыть Telegram",
+                }))
+        elif domain.endswith(".ton"):
+            if re.fullmatch(r"[a-z0-9-]{1,63}\\.ton", domain):
+                candidates.append((1, {
+                    "label": domain,
+                    "link": wallet_url,
+                    "link_text": "Открыть кошелёк",
+                }))
+
+    if not candidates:
+        return fallback
+    candidates.sort(key=lambda pair: pair[0])
+    return candidates[0][1]
+
+
+def ton_event_fields(item: dict, owner_info: dict | None = None):
     address = str(item.get("nft_address") or "")
-    collection = str(item.get("nft_collection") or item.get("collection_address") or "")
-    owner = str(item.get("new_owner") or "")
-    lt = str(item.get("transaction_lt") or "")
-    tx_hash = str(item.get("transaction_hash") or "")
-    short = address[-6:] if address else "unknown"
+    collection_address = str(item.get("nft_collection") or item.get("collection_address") or "")
+    owner_address = str(item.get("new_owner") or "")
+    short = address[-6:].upper() if address else "NFT"
+    collection_name = COLLECTIONS.get(collection_address.lower(), "Telegram Gift")
+    owner_info = owner_info or owner_identity_from_dns(owner_address, {})
     return {
         "event_type": "nft_transfer",
-        "name": f"TON NFT · {short}",
-        "collection": collection,
-        "owner": owner,
-        "price": lt,
+        "name": f"{collection_name} · #{short}",
+        "collection": collection_name,
+        "owner": owner_info["label"],
+        "owner_link": owner_info["link"],
+        "owner_link_text": owner_info["link_text"],
+        "price": "",
         "link": f"https://tonviewer.com/{quote(address)}" if address else "https://tonviewer.com/",
         "nft_address": address,
-        "transaction_lt": lt,
-        "transaction_hash": tx_hash,
+        "owner_address": owner_address,
+        "collection_address": collection_address,
+        "transaction_lt": str(item.get("transaction_lt") or ""),
     }
 
 
-def ton_event_text(item: dict):
-    data = ton_event_fields(item)
+def ton_event_text(data: dict):
+    owner_link = html.escape(data["owner_link"], quote=True)
+    owner_label = html.escape(data["owner"])
+    nft_link = html.escape(data["link"], quote=True)
     lines = [
         f"🎁 <b>{html.escape(data['name'])}</b>",
-        "Событие: <code>NFT transfer</code>",
+        f'Новый владелец: <a href="{owner_link}">{owner_label}</a>',
+        f'<a href="{nft_link}">Открыть подарок</a>',
     ]
-    if data["collection"]:
-        lines.append(f"Коллекция: <code>{html.escape(data['collection'])}</code>")
-    old_owner = item.get("old_owner")
-    if old_owner:
-        lines.append(f"Отправитель: <code>{html.escape(str(old_owner))}</code>")
-    if data["owner"]:
-        lines.append(f"Новый владелец: <code>{html.escape(data['owner'])}</code>")
-    if data["nft_address"]:
-        lines.append(f"NFT: <code>{html.escape(data['nft_address'])}</code>")
-    if data["price"]:
-        lines.append(f"LT: <code>{html.escape(data['price'])}</code>")
-    lines.append(f'<a href="{html.escape(data["link"], quote=True)}">Открыть в Tonviewer</a>')
+    if data["owner_link_text"] == "Открыть Telegram":
+        lines.insert(2, "<i>Имя найдено через публичную привязку TON DNS.</i>")
+    else:
+        lines.insert(2, f'<a href="{owner_link}">{html.escape(data["owner_link_text"])}</a>')
     return "\n".join(lines)
 
 
@@ -63,24 +103,47 @@ class TonNftScanner:
         self.base = os.getenv("TON_API_BASE", "https://toncenter.com/api/v3").rstrip("/")
         self.session = None
         self.last_request_at = 0.0
+        self.owner_cache = {}
 
-    async def request(self, params):
+    async def request(self, params, endpoint="/nft/transfers"):
         loop = asyncio.get_running_loop()
         wait_for = 1.1 - (loop.time() - self.last_request_at)
         if wait_for > 0:
             await asyncio.sleep(wait_for)
         self.last_request_at = loop.time()
         async with self.session.get(
-            f"{self.base}/nft/transfers",
+            f"{self.base}{endpoint}",
             params=params,
             timeout=aiohttp.ClientTimeout(total=30),
         ) as response:
             if response.status == 429:
-                retry = int(response.headers.get("Retry-After", "2"))
+                try:
+                    retry = int(response.headers.get("Retry-After", "2"))
+                except (TypeError, ValueError):
+                    retry = 2
                 await asyncio.sleep(min(max(retry, 2), 30))
                 return None
             response.raise_for_status()
             return await response.json()
+
+    async def resolve_owner(self, owner_address):
+        key = str(owner_address or "").lower()
+        if key in self.owner_cache:
+            return self.owner_cache[key]
+        if not owner_address:
+            info = owner_identity_from_dns("", {})
+        else:
+            try:
+                payload = await self.request(
+                    {"wallet": owner_address, "limit": 10},
+                    endpoint="/dns/records",
+                )
+                info = owner_identity_from_dns(owner_address, payload or {})
+            except Exception as exc:
+                log.debug("TON DNS lookup failed for owner %s: %s", owner_address[-8:], type(exc).__name__)
+                info = owner_identity_from_dns(owner_address, {})
+        self.owner_cache[key] = info
+        return info
 
     async def initialize_cursor(self, scope):
         payload = await self.request({"limit": 1, "sort": "desc"})
@@ -90,12 +153,14 @@ class TonNftScanner:
         log.info("Initialized TON NFT cursor for %s at LT %s", scope, last_lt)
 
     async def send_new_event(self, item):
-        data = ton_event_fields(item)
-        basis = f"ton:{data['nft_address']}:{data['transaction_lt']}:{data['owner']}"
+        owner_address = str(item.get("new_owner") or "")
+        owner_info = await self.resolve_owner(owner_address)
+        data = ton_event_fields(item, owner_info)
+        basis = f"ton:{data['nft_address']}:{data['transaction_lt']}:{data['owner_address']}"
         event_key = hashlib.sha256(basis.encode()).hexdigest()
         if not await self.db.add_event(data, event_key):
             return
-        message = ton_event_text(item)
+        message = ton_event_text(data)
         for chat_id, event_types in await self.db.get_users():
             if event_types not in {"all", "transfer"}:
                 continue
@@ -143,7 +208,7 @@ class TonNftScanner:
 
     async def run(self):
         self.session = aiohttp.ClientSession(headers={"accept": "application/json"})
-        scopes = self.collection_addresses or ["all"]
+        scopes = self.collection_addresses or list(COLLECTIONS.keys())
         try:
             for scope in scopes:
                 if await self.db.get_state(f"ton_nft_last_lt:{scope}") is None:
