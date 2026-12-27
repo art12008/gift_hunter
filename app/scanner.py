@@ -62,8 +62,14 @@ class TonNftScanner:
         self.collection_addresses = list(dict.fromkeys(collection_addresses or []))
         self.base = os.getenv("TON_API_BASE", "https://toncenter.com/api/v3").rstrip("/")
         self.session = None
+        self.last_request_at = 0.0
 
     async def request(self, params):
+        loop = asyncio.get_running_loop()
+        wait_for = 1.1 - (loop.time() - self.last_request_at)
+        if wait_for > 0:
+            await asyncio.sleep(wait_for)
+        self.last_request_at = loop.time()
         async with self.session.get(
             f"{self.base}/nft/transfers",
             params=params,
