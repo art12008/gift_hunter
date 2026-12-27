@@ -32,7 +32,10 @@ def event_summary(item):
     event_type, name, collection, owner, lt, link = event_fields(item)
     old_owner = item.get("old_owner") or ""
     address = item.get("nft_address") or ""
-    lines = [f"🎁 <b>{html.escape(name)}</b>", f"Событие: <code>{html.escape(event_type)}</code>"]
+    lines = [
+        f"🎁 <b>{html.escape(name)}</b>",
+        f"Событие: <code>{html.escape(event_type)}</code>",
+    ]
     if collection:
         lines.append(f"Коллекция: <code>{html.escape(collection)}</code>")
     if old_owner:
@@ -44,7 +47,10 @@ def event_summary(item):
     if lt:
         lines.append(f"LT: <code>{html.escape(lt)}</code>")
     lines.append(f'<a href="{html.escape(link, quote=True)}">Открыть в Tonviewer</a>')
-    lines.append("<i>Это перевод NFT в блокчейне, а не подтверждение нажатия Upgrade или Telegram-аккаунта владельца.</i>")
+    lines.append(
+        "<i>Это перевод NFT в блокчейне, а не подтверждение нажатия Upgrade "
+        "или Telegram-аккаунта владельца.</i>"
+    )
     return "\n".join(lines)
 
 
@@ -53,12 +59,20 @@ class GiftScanner:
         self.bot = bot
         self.db = db
         self.poll_seconds = max(15, int(poll_seconds))
-        self.collection_addresses = {x.strip() for x in (collection_addresses or []) if x.strip()}
+        self.collection_addresses = {
+            value.strip()
+            for value in (collection_addresses or [])
+            if value.strip()
+        }
         self.session = None
 
     async def request(self, params):
         url = f"{BASE}/nft/transfers"
-        async with self.session.get(url, params=params, timeout=aiohttp.ClientTimeout(total=30)) as response:
+        async with self.session.get(
+            url,
+            params=params,
+            timeout=aiohttp.ClientTimeout(total=30),
+        ) as response:
             if response.status == 429:
                 retry = int(response.headers.get("Retry-After", "2"))
                 await asyncio.sleep(min(max(retry, 2), 30))
@@ -82,24 +96,33 @@ class GiftScanner:
         collection = str(item.get("nft_collection") or "")
         if self.collection_addresses and collection not in self.collection_addresses:
             return
+
         inserted = await self.db.add_event(item)
         if not inserted:
             return
+
         summary = event_summary(item)
         for chat_id, event_types in await self.db.get_users():
             if event_types != "all" and "transfer" not in event_types.lower():
                 continue
             try:
-                await self.bot.send_message(chat_id, summary, disable_web_page_preview=True)
+                await self.bot.send_message(
+                    chat_id,
+                    summary,
+                    disable_web_page_preview=True,
+                )
             except Exception:
                 log.exception("Failed to notify chat %s", chat_id)
 
     async def run(self):
-        self.session = aiohttp.ClientSessiol(headers={"accept": "application/json"})
+        self.session = aiohttp.ClientSession(
+            headers={"accept": "application/json"}
+        )
         try:
             cursor = await self.db.get_state("ton_nft_last_lt")
             if cursor is None:
                 await self.initialize_cursor()
+
             while True:
                 try:
                     cursor = await self.db.get_state("ton_nft_last_lt") or "0"
@@ -108,21 +131,32 @@ class GiftScanner:
                         "sort": "asc",
                         "start_lt": str(int(cursor) + 1),
                     })
+
                     if payload:
                         rows = payload.get("nft_transfers") or []
                         max_lt = int(cursor)
+
                         for item in rows:
                             await self.notify(item)
                             try:
-                                max_lt = max(max_lt, int(item.get("transaction_lt") or 0))
+                                max_lt = max(
+                                    max_lt,
+                                    int(item.get("transaction_lt") or 0),
+                                )
                             except (TypeError, ValueError):
                                 pass
+
                         if max_lt > int(cursor):
-                            await self.db.set_state("ton_nft_last_lt", str(max_lt))
+                            await self.db.set_state(
+                                "ton_nft_last_lt",
+                                str(max_lt),
+                            )
+
                 except asyncio.CancelledError:
                     raise
                 except Exception:
                     log.exception("TON NFT transfer poll failed")
+
                 await asyncio.sleep(self.poll_seconds)
         finally:
             await self.session.close()
