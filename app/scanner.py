@@ -259,9 +259,9 @@ class TelegramGiftScanner:
             "gift_key": gift_key,
         }
         event_key = hashlib.sha256(
-            f"tg-gift:{watch['target_key']}:{gift_key}".encode()
+            f"tg-gift:{watch['chat_id']}:{watch['target_key']}:{gift_key}".encode()
         ).hexdigest()
-        if await self.db.add_event(event, event_key):
+        if await self.db.add_event(event, event_key, recipient_chat_id=watch["chat_id"]):
             settings = await self.db.get_user(watch["chat_id"])
             if not settings["enabled"] or settings["event_types"] not in {"all", "unique"}:
                 return
