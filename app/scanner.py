@@ -137,19 +137,24 @@ class TonNftScanner:
         if key in self.owner_cache:
             return self.owner_cache[key]
         if not owner_address:
-            info = owner_identity_from_dns("", {})
-        else:
-            try:
-                payload = await self.request(
-                    {"wallet": owner_address, "limit": 10},
-                    endpoint="/dns/records",
-                )
-                info = owner_identity_from_dns(owner_address, payload or {})
-            except Exception as exc:
-                log.debug("TON DNS lookup failed for owner %s: %s", owner_address[-8:], type(exc).__name__)
+            return owner_identity_from_dns("", {})
+        try:
+            payload = await self.request(
+                {"wallet": owner_address, "limit": 10},
+                endpoint="/dns/records",
+            )
+            if payload is None:
                 info = owner_identity_from_dns(owner_address, {})
-        self.owner_cache[key] = info
-        return info
+                info["lookup_failed"] = True
+                return info
+            info = owner_identity_from_dns(owner_address, payload)
+            self.owner_cache[key] = info
+            return info
+        except Exception as exc:
+            log.debug("TON DNS lookup failed for owner %s: %s", owner_address[-8:], type(exc).__name__)
+            info = owner_identity_from_dns(owner_address, {})
+            info["lookup_failed"] = True
+            return info
 
     async def initialize_cursor(self, scope):
         params = {"limit": 1, "sort": "desc"}
@@ -164,7 +169,7 @@ class TonNftScanner:
     async def send_new_event(self, item):
         owner_address = str(item.get("new_owner") or "")
         owner_info = await self.resolve_owner(owner_address)
-        if owner_address:
+        if owner_address and not owner_info.get("lookup_failed"):
             await self.db.set_wallet_identity(
                 owner_address, owner_info.get("username"), owner_info.get("domain"), owner_info.get("link")
             )
@@ -304,17 +309,20 @@ class TonNftScanner:
             len(rows), collection_name, offset,
         )
 
-    async def process_one_wallet_identity(self):
-        owner_address = await self.db.get_next_unchecked_wallet()
-        if not owner_address:
-            return
-        owner_info = await self.resolve_owner(owner_address)
-        await self.db.set_wallet_identity(
-            owner_address,
-            owner_info.get("username"),
-            owner_info.get("domain"),
-            owner_info.get("link"),
-        )
+    async def process_pending_wallet_identities(self, limit: int = 10):
+        for _ in range(max(1, int(limit))):
+            owner_address = await self.db.get_next_unchecked_wallet()
+            if not owner_address:
+                return
+            owner_info = await self.resolve_owner(owner_address)
+            if owner_info.get("lookup_failed"):
+                return
+            await self.db.set_wallet_identity(
+                owner_address,
+                owner_info.get("username"),
+                owner_info.get("domain"),
+                owner_info.get("link"),
+            )
 
     async def scan_one_holder_collection(self, scopes: list[str]):
         if not scopes:
@@ -345,7 +353,7 @@ class TonNftScanner:
                         log.exception("TON NFT scan failed for %s", scope)
                 try:
                     await self.scan_one_holder_collection(scopes)
-                    await self.process_one_wallet_identity()
+                    await self.process_pending_wallet_identities(limit=10)
                 except asyncio.CancelledError:
                     raise
                 except Exception:
