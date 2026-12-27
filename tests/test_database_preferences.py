@@ -48,6 +48,34 @@ class CollectionPreferenceTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.db.set_collection_preferences(self.user_id, "selected", [])
 
+    async def test_indexed_gifts_only_show_for_public_telegram_wallets(self):
+        wallet = "0:" + ("a" * 64)
+        await self.db.upsert_gift_item({
+            "nft_address": "0:" + ("b" * 64),
+            "collection_address": self.first,
+            "collection_name": COLLECTIONS[self.first],
+            "item_index": "42",
+            "gift_name": "Test Gift #42",
+            "image_url": "https://example.com/gift.jpg",
+            "owner_address": wallet,
+        })
+
+        self.assertEqual(await self.db.get_found_gift_items(self.user_id), [])
+        self.assertEqual(await self.db.get_next_unchecked_wallet(), wallet)
+
+        await self.db.set_wallet_identity(
+            wallet, "giftcollector", "giftcollector.t.me", "https://t.me/giftcollector"
+        )
+        results = await self.db.get_found_gift_items(self.user_id)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["username"], "giftcollector")
+        self.assertEqual(results[0]["gift_name"], "Test Gift #42")
+        self.assertEqual(results[0]["owner_link"], "https://t.me/giftcollector")
+        self.assertIsNone(await self.db.get_next_unchecked_wallet())
+
+        await self.db.set_collection_preferences(self.user_id, "selected", [self.second])
+        self.assertEqual(await self.db.get_found_gift_items(self.user_id), [])
+
     async def test_dashboard_events_follow_selected_collections(self):
         await self.db.add_event(
             {
