@@ -8,7 +8,7 @@ from urllib.parse import parse_qsl
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.gift_collections import COLLECTIONS
 
@@ -84,7 +84,7 @@ def create_app(db):
 
     class CollectionPreferences(BaseModel):
         mode: str = "all"
-        collection_addresses: list[str] = []
+        collection_addresses: list[str] = Field(default_factory=list)
 
     @app.put("/api/collection-preferences")
     async def update_collection_preferences(
