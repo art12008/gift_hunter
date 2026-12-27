@@ -161,6 +161,9 @@ class TonNftScanner:
         if scope != "all":
             params["collection_address"] = scope
         payload = await self.request(params)
+        if payload is None:
+            log.warning("TON transfer cursor initialization deferred for %s", scope)
+            return
         rows = (payload or {}).get("nft_transfers") or []
         last_lt = max((int(row.get("transaction_lt") or 0) for row in rows), default=0)
         await self.db.set_state(f"ton_nft_last_lt:{scope}", str(last_lt))
