@@ -20,7 +20,7 @@ function eventKind(item) {
 }
 
 function isWalletAddress(value) {
-  return /^(?:-?\\d+:)?[a-f0-9]{64}$/i.test(String(value || "").trim());
+  return /^(?:-?\d+:)?[a-f0-9]{64}$/i.test(String(value || "").trim());
 }
 
 function renderEvents() {
