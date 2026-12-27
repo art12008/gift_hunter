@@ -212,6 +212,41 @@ class Database:
             )
             await db.commit()
 
+    async def get_holder_index_status(self, chat_id: int):
+        settings = await self.get_user(chat_id)
+        where = ""
+        params = []
+        if settings["collection_mode"] == "selected":
+            selected = tuple(settings["collection_addresses"])
+            if not selected:
+                return {
+                    "indexed_items": 0, "unique_wallets": 0,
+                    "wallets_checked": 0, "wallets_pending": 0,
+                    "profiles_found": 0,
+                }
+            placeholders = ",".join("?" for _ in selected)
+            where = f"WHERE lower(i.collection_address) IN ({placeholders})"
+            params.extend(selected)
+        async with aiosqlite.connect(self.path) as db:
+            cursor = await db.execute(
+                "SELECT COUNT(i.nft_address),"
+                "COUNT(DISTINCT CASE WHEN i.owner_address IS NOT NULL AND i.owner_address != '' THEN i.owner_address END),"
+                "COUNT(DISTINCT CASE WHEN w.checked_at IS NOT NULL THEN i.owner_address END),"
+                "COUNT(DISTINCT CASE WHEN w.checked_at IS NULL THEN i.owner_address END),"
+                "COUNT(DISTINCT CASE WHEN w.username IS NOT NULL THEN i.owner_address END) "
+                "FROM gift_items i LEFT JOIN gift_wallets w ON w.owner_address=i.owner_address "
+                + where,
+                tuple(params),
+            )
+            row = await cursor.fetchone()
+        return {
+            "indexed_items": row[0] or 0,
+            "unique_wallets": row[1] or 0,
+            "wallets_checked": row[2] or 0,
+            "wallets_pending": row[3] or 0,
+            "profiles_found": row[4] or 0,
+        }
+
     async def get_found_gift_items(self, chat_id: int, limit: int = 500):
         settings = await self.get_user(chat_id)
         query = (
