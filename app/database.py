@@ -65,6 +65,35 @@ class Database:
                 collection_address TEXT NOT NULL,
                 PRIMARY KEY(chat_id, collection_address)
             )""")
+            await db.execute("""CREATE TABLE IF NOT EXISTS gift_wallets (
+                owner_address TEXT PRIMARY KEY,
+                username TEXT,
+                domain TEXT,
+                owner_link TEXT,
+                checked_at TEXT
+            )""")
+            await db.execute("""CREATE TABLE IF NOT EXISTS gift_items (
+                nft_address TEXT PRIMARY KEY,
+                collection_address TEXT NOT NULL,
+                collection_name TEXT NOT NULL,
+                item_index TEXT,
+                gift_name TEXT NOT NULL,
+                image_url TEXT,
+                model_name TEXT,
+                model_rarity TEXT,
+                backdrop_name TEXT,
+                owner_address TEXT,
+                last_transaction_lt TEXT,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )""")
+            await db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_gift_items_collection "
+                "ON gift_items(collection_address)"
+            )
+            await db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_gift_items_owner "
+                "ON gift_items(owner_address)"
+            )
             event_cursor = await db.execute("PRAGMA table_info(events)")
             event_columns = {row[1] for row in await event_cursor.fetchall()}
             if "collection_address" not in event_columns:
@@ -118,6 +147,96 @@ class Database:
                 selected = {row[0].lower() for row in await selected_cursor.fetchall()}
                 result.append((chat_id, event_types, mode, selected))
             return result
+
+    async def upsert_gift_item(self, item: dict):
+        owner_address = str(item.get("owner_address") or "")
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                "INSERT INTO gift_items (nft_address,collection_address,collection_name,item_index,"
+                "gift_name,image_url,model_name,model_rarity,backdrop_name,owner_address,last_transaction_lt) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?) "
+                "ON CONFLICT(nft_address) DO UPDATE SET "
+                "collection_address=excluded.collection_address,collection_name=excluded.collection_name,"
+                "item_index=excluded.item_index,gift_name=excluded.gift_name,image_url=excluded.image_url,"
+                "model_name=excluded.model_name,model_rarity=excluded.model_rarity,"
+                "backdrop_name=excluded.backdrop_name,owner_address=excluded.owner_address,"
+                "last_transaction_lt=excluded.last_transaction_lt,updated_at=CURRENT_TIMESTAMP",
+                (
+                    item["nft_address"], item["collection_address"], item["collection_name"],
+                    str(item.get("item_index") or ""), item["gift_name"], item.get("image_url"),
+                    item.get("model_name"), item.get("model_rarity"), item.get("backdrop_name"),
+                    owner_address, str(item.get("last_transaction_lt") or ""),
+                ),
+            )
+            if owner_address:
+                await db.execute(
+                    "INSERT OR IGNORE INTO gift_wallets(owner_address) VALUES(?)",
+                    (owner_address,),
+                )
+            await db.commit()
+
+    async def update_gift_item_owner(self, nft_address: str, owner_address: str):
+        if not nft_address or not owner_address:
+            return
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                "UPDATE gift_items SET owner_address=?,updated_at=CURRENT_TIMESTAMP WHERE nft_address=?",
+                (owner_address, nft_address),
+            )
+            await db.execute(
+                "INSERT OR IGNORE INTO gift_wallets(owner_address) VALUES(?)",
+                (owner_address,),
+            )
+            await db.commit()
+
+    async def get_next_unchecked_wallet(self):
+        async with aiosqlite.connect(self.path) as db:
+            cursor = await db.execute(
+                "SELECT owner_address FROM gift_wallets WHERE checked_at IS NULL "
+                "ORDER BY owner_address LIMIT 1"
+            )
+            row = await cursor.fetchone()
+            return row[0] if row else None
+
+    async def set_wallet_identity(
+        self, owner_address: str, username: str | None, domain: str | None, owner_link: str | None
+    ):
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                "UPDATE gift_wallets SET username=?,domain=?,owner_link=?,checked_at=CURRENT_TIMESTAMP "
+                "WHERE owner_address=?",
+                (username, domain, owner_link, owner_address),
+            )
+            await db.commit()
+
+    async def get_found_gift_items(self, chat_id: int, limit: int = 500):
+        settings = await self.get_user(chat_id)
+        query = (
+            "SELECT i.nft_address,i.collection_address,i.collection_name,i.item_index,"
+            "i.gift_name,i.image_url,i.model_name,i.model_rarity,i.backdrop_name,"
+            "i.owner_address,w.username,w.domain,w.owner_link,i.updated_at "
+            "FROM gift_items i JOIN gift_wallets w ON w.owner_address=i.owner_address "
+            "WHERE w.username IS NOT NULL "
+        )
+        params = []
+        if settings["collection_mode"] == "selected":
+            selected = tuple(settings["collection_addresses"])
+            if not selected:
+                return []
+            placeholders = ",".join("?" for _ in selected)
+            query += f"AND lower(i.collection_address) IN ({placeholders}) "
+            params.extend(selected)
+        query += "ORDER BY i.updated_at DESC LIMIT ?"
+        params.append(limit)
+        async with aiosqlite.connect(self.path) as db:
+            cursor = await db.execute(query, tuple(params))
+            rows = await cursor.fetchall()
+            fields = [
+                "nft_address","collection_address","collection_name","item_index",
+                "gift_name","image_url","model_name","model_rarity","backdrop_name",
+                "owner_address","username","domain","owner_link","updated_at",
+            ]
+            return [dict(zip(fields, row)) for row in rows]
 
     async def get_active_collection_scopes(self):
         """Return the union of collections currently needed by user preferences."""
