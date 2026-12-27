@@ -3,6 +3,7 @@ if (tg) { tg.ready(); tg.expand(); }
 const $ = (selector) => document.querySelector(selector);
 let events = [];
 let holders = [];
+let holderIndexStatus = {};
 let watches = [];
 let collections = [];
 let collectionMode = "all";
@@ -91,6 +92,12 @@ function renderHolders() {
 
   const profiles = Array.from(groups.values());
   $("#holderCount").textContent = String(profiles.length);
+  const status = holderIndexStatus || {};
+  $("#holderProgress").textContent =
+    "Проиндексировано подарков: " + Number(status.indexed_items || 0) +
+    " · Проверено кошельков: " + Number(status.wallets_checked || 0) +
+    " из " + Number(status.unique_wallets || 0) +
+    " · Ожидают проверки: " + Number(status.wallets_pending || 0);
   if (!profiles.length) {
     $("#holders").innerHTML =
       '<div class="empty">Пока нет найденных Telegram-профилей с выбранными подарками.<br>' +
@@ -181,6 +188,7 @@ async function load() {
     const data = await response.json();
     events = data.events || [];
     holders = data.holders || [];
+    holderIndexStatus = data.holder_index_status || {};
     watches = data.watches || [];
     collections = data.collections || [];
     collectionMode = data.settings.collection_mode || "all";
