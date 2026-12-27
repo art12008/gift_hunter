@@ -384,6 +384,14 @@ class TonNftScanner:
         try:
             while True:
                 scopes = self.collection_addresses or await self.db.get_active_collection_scopes()
+                try:
+                    await self.scan_one_holder_collection(scopes)
+                    await self.process_pending_wallet_identities(limit=10)
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    log.exception("Gift holder inventory update failed")
+
                 for scope in scopes:
                     if await self.db.get_state(f"ton_nft_last_lt:{scope}") is None:
                         await self.initialize_cursor(scope)
@@ -394,13 +402,6 @@ class TonNftScanner:
                         raise
                     except Exception:
                         log.exception("TON NFT scan failed for %s", scope)
-                try:
-                    await self.scan_one_holder_collection(scopes)
-                    await self.process_pending_wallet_identities(limit=10)
-                except asyncio.CancelledError:
-                    raise
-                except Exception:
-                    log.exception("Gift holder inventory update failed")
                 await asyncio.sleep(self.poll_seconds)
         finally:
             await self.session.close()
