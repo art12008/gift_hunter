@@ -109,3 +109,5 @@ footer{display:flex;justify-content:space-between;margin-top:30px;padding-top:14
 .gift-info small{font-size:9px;color:var(--muted)}
 .gift-info .gift-traits{font-size:9px;color:#b8b9c1;line-height:1.5}
 .gift-info a{font-size:10px;color:var(--accent);text-decoration:none;margin-top:2px}
+
+.holder-progress{margin-top:11px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#15161a;color:var(--muted);font-size:10px;line-height:1.55}
