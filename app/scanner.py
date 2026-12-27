@@ -270,7 +270,7 @@ class TonNftScanner:
             "model_name": model_name,
             "model_rarity": model_rarity,
             "backdrop_name": backdrop_name,
-            "owner_address": str(item.get("owner_address") or item.get("real_owner") or ""),
+            "owner_address": str(item.get("real_owner") or item.get("owner_address") or ""),
             "last_transaction_lt": str(item.get("last_transaction_lt") or ""),
         }
 
