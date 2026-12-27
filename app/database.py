@@ -28,8 +28,16 @@ class Database:
                 price TEXT,
                 link TEXT,
                 raw_json TEXT,
+                recipient_chat_id INTEGER,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
             )""")
+            event_cursor = await db.execute("PRAGMA table_info(events)")
+            event_columns = {row[1] for row in await event_cursor.fetchall()}
+            if "event_key" not in event_columns:
+                await db.execute("ALTER TABLE events ADD COLUMN event_key TEXT")
+            if "recipient_chat_id" not in event_columns:
+                await db.execute("ALTER TABLE events ADD COLUMN recipient_chat_id INTEGER")
+
             await db.execute("""CREATE TABLE IF NOT EXISTS gift_watches (
                 chat_id INTEGER NOT NULL,
                 target_key TEXT NOT NULL,
@@ -40,6 +48,9 @@ class Database:
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 PRIMARY KEY(chat_id, target_key)
             )""")
+            await db.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_events_event_key ON events(event_key)"
+            )
             await db.commit()
 
     async def add_user(self, chat_id: int):
@@ -99,7 +110,12 @@ class Database:
                 return {"enabled": bool(row[0]), "event_types": row[1]}
             return {"enabled": True, "event_types": "all"}
 
-    async def add_event(self, item: dict, event_key: str | None = None):
+    async def add_event(
+        self,
+        item: dict,
+        event_key: str | None = None,
+        recipient_chat_id: int | None = None,
+    ):
         event_type = str(item.get("event_type") or item.get("type") or "NFT event")
         name = str(item.get("name") or item.get("title") or "TON NFT")
         collection = str(item.get("collection") or item.get("nft_collection") or "")
@@ -119,18 +135,23 @@ class Database:
         async with aiosqlite.connect(self.path) as db:
             cursor = await db.execute(
                 "INSERT OR IGNORE INTO events "
-                "(event_key,event_type,name,collection,owner,price,link,raw_json) "
-                "VALUES(?,?,?,?,?,?,?,?)",
-                (event_key, event_type, name, collection, owner, price, link, raw_json),
+                "(event_key,event_type,name,collection,owner,price,link,raw_json,recipient_chat_id) "
+                "VALUES(?,?,?,?,?,?,?,?,?)",
+                (
+                    event_key, event_type, name, collection, owner,
+                    price, link, raw_json, recipient_chat_id,
+                ),
             )
             await db.commit()
             return cursor.rowcount > 0
 
-    async def get_events(self, limit: int = 50):
+    async def get_events(self, limit: int = 50, chat_id: int | None = None):
         async with aiosqlite.connect(self.path) as db:
             cursor = await db.execute(
                 "SELECT id,event_type,name,collection,owner,price,link,created_at "
-                "FROM events ORDER BY id DESC LIMIT ?", (limit,)
+                "FROM events WHERE recipient_chat_id IS NULL OR recipient_chat_id=? "
+                "ORDER BY id DESC LIMIT ?",
+                (chat_id, limit),
             )
             rows = await cursor.fetchall()
             fields = [
@@ -142,8 +163,21 @@ class Database:
     async def add_watch(self, chat_id: int, target_type: str, target_value: str):
         target_key = f"{target_type}:{target_value.lower()}"
         async with aiosqlite.connect(self.path) as db:
+            existing = await db.execute(
+                "SELECT 1 FROM gift_watches WHERE chat_id=? AND target_key=?",
+                (chat_id, target_key),
+            )
+            if await existing.fetchone():
+                return target_key
+            count_cursor = await db.execute(
+                "SELECT COUNT(*) FROM gift_watches WHERE chat_id=?",
+                (chat_id,),
+            )
+            count = (await count_cursor.fetchone())[0]
+            if count >= 10:
+                return None
             await db.execute(
-                "INSERT OR IGNORE INTO gift_watches"
+                "INSERT INTO gift_watches"
                 "(chat_id,target_key,target_type,target_value) VALUES(?,?,?,?)",
                 (chat_id, target_key, target_type, target_value),
             )
