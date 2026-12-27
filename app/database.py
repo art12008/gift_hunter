@@ -29,6 +29,8 @@ class Database:
                 link TEXT,
                 raw_json TEXT,
                 recipient_chat_id INTEGER,
+                owner_link TEXT,
+                owner_link_text TEXT,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
             )""")
             event_cursor = await db.execute("PRAGMA table_info(events)")
@@ -37,6 +39,10 @@ class Database:
                 await db.execute("ALTER TABLE events ADD COLUMN event_key TEXT")
             if "recipient_chat_id" not in event_columns:
                 await db.execute("ALTER TABLE events ADD COLUMN recipient_chat_id INTEGER")
+            if "owner_link" not in event_columns:
+                await db.execute("ALTER TABLE events ADD COLUMN owner_link TEXT")
+            if "owner_link_text" not in event_columns:
+                await db.execute("ALTER TABLE events ADD COLUMN owner_link_text TEXT")
 
             await db.execute("""CREATE TABLE IF NOT EXISTS gift_watches (
                 chat_id INTEGER NOT NULL,
@@ -122,6 +128,8 @@ class Database:
         owner = str(item.get("owner") or item.get("new_owner") or "")
         price = str(item.get("price") or item.get("number") or item.get("transaction_lt") or "")
         link = str(item.get("link") or "https://tonviewer.com/")
+        owner_link = str(item.get("owner_link") or "")
+        owner_link_text = str(item.get("owner_link_text") or "")
         raw_json = json.dumps(item, ensure_ascii=False)
         if not event_key:
             basis = ":".join([
@@ -135,11 +143,11 @@ class Database:
         async with aiosqlite.connect(self.path) as db:
             cursor = await db.execute(
                 "INSERT OR IGNORE INTO events "
-                "(event_key,event_type,name,collection,owner,price,link,raw_json,recipient_chat_id) "
-                "VALUES(?,?,?,?,?,?,?,?,?)",
+                "(event_key,event_type,name,collection,owner,price,link,raw_json,recipient_chat_id,owner_link,owner_link_text) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     event_key, event_type, name, collection, owner,
-                    price, link, raw_json, recipient_chat_id,
+                    price, link, raw_json, recipient_chat_id, owner_link, owner_link_text,
                 ),
             )
             await db.commit()
@@ -148,7 +156,7 @@ class Database:
     async def get_events(self, limit: int = 50, chat_id: int | None = None):
         async with aiosqlite.connect(self.path) as db:
             cursor = await db.execute(
-                "SELECT id,event_type,name,collection,owner,price,link,created_at "
+                "SELECT id,event_type,name,collection,owner,price,link,created_at,owner_link,owner_link_text "
                 "FROM events WHERE recipient_chat_id IS NULL OR recipient_chat_id=? "
                 "ORDER BY id DESC LIMIT ?",
                 (chat_id, limit),
@@ -156,7 +164,7 @@ class Database:
             rows = await cursor.fetchall()
             fields = [
                 "id", "event_type", "name", "collection",
-                "owner", "price", "link", "created_at"
+                "owner", "price", "link", "created_at", "owner_link", "owner_link_text"
             ]
             return [dict(zip(fields, row)) for row in rows]
 
