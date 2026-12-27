@@ -3,6 +3,9 @@ if (tg) { tg.ready(); tg.expand(); }
 const $ = (selector) => document.querySelector(selector);
 let events = [];
 let watches = [];
+let collections = [];
+let collectionMode = "all";
+let selectedCollections = new Set();
 let filter = "all";
 
 function auth() {
@@ -69,6 +72,36 @@ function renderEvents() {
   }).join("");
 }
 
+function renderCollectionPicker() {
+  const picker = $("#collectionPicker");
+  picker.hidden = collectionMode !== "selected";
+  document.querySelectorAll('input[name="giftMode"]').forEach((input) => {
+    input.checked = input.value === collectionMode;
+  });
+  $("#selectedCount").textContent = "Выбрано: " + selectedCollections.size;
+  if (collectionMode !== "selected") return;
+
+  const query = $("#collectionSearch").value.trim().toLowerCase();
+  const shown = collections.filter((item) => item.name.toLowerCase().includes(query));
+  if (!shown.length) {
+    $("#collectionList").innerHTML = '<div class="empty">Ничего не найдено.</div>';
+    return;
+  }
+  $("#collectionList").innerHTML = shown.map((item) =>
+    '<label class="collection-option"><input type="checkbox" data-collection="' +
+      esc(item.address) + '"' + (selectedCollections.has(item.address.toLowerCase()) ? " checked" : "") +
+      '><span>' + esc(item.name) + '</span></label>'
+  ).join("");
+  document.querySelectorAll("[data-collection]").forEach((input) => {
+    input.onchange = () => {
+      const address = input.dataset.collection.toLowerCase();
+      if (input.checked) selectedCollections.add(address);
+      else selectedCollections.delete(address);
+      $("#selectedCount").textContent = "Выбрано: " + selectedCollections.size;
+    };
+  });
+}
+
 function renderWatches() {
   if (!watches.length) {
     $("#watchlist").innerHTML = '<div class="empty">Пока нет отслеживаемых профилей.</div>';
@@ -93,10 +126,14 @@ async function load() {
     const data = await response.json();
     events = data.events || [];
     watches = data.watches || [];
+    collections = data.collections || [];
+    collectionMode = data.settings.collection_mode || "all";
+    selectedCollections = new Set((data.settings.collection_addresses || []).map((value) => value.toLowerCase()));
     $("#enabled").checked = data.settings.enabled;
     $("#eventTypes").value = data.settings.event_types;
     renderEvents();
     renderWatches();
+    renderCollectionPicker();
   } catch (error) {
     $("#events").innerHTML = '<div class="empty">' + esc(error.message) +
       "<br><span>Mini App должен быть открыт из бота.</span></div>";
@@ -152,6 +189,53 @@ document.querySelectorAll(".chip").forEach((button) => {
 });
 
 $("#refresh").onclick = load;
+document.querySelectorAll('input[name="giftMode"]').forEach((input) => {
+  input.onchange = () => {
+    collectionMode = input.value;
+    renderCollectionPicker();
+  };
+});
+$("#collectionSearch").oninput = renderCollectionPicker;
+$("#selectAll").onclick = () => {
+  const query = $("#collectionSearch").value.trim().toLowerCase();
+  collections.filter((item) => item.name.toLowerCase().includes(query))
+    .forEach((item) => selectedCollections.add(item.address.toLowerCase()));
+  renderCollectionPicker();
+};
+$("#clearAll").onclick = () => {
+  selectedCollections.clear();
+  renderCollectionPicker();
+};
+$("#saveGiftPrefs").onclick = async () => {
+  if (collectionMode === "selected" && selectedCollections.size === 0) {
+    if (tg) tg.showAlert("Выбери хотя бы одну коллекцию.");
+    else alert("Выбери хотя бы одну коллекцию.");
+    return;
+  }
+  const button = $("#saveGiftPrefs");
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/collection-preferences", {
+      method: "PUT",
+      headers: Object.assign({}, auth(), { "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        mode: collectionMode,
+        collection_addresses: Array.from(selectedCollections)
+      })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || "Не удалось сохранить выбор");
+    collectionMode = data.settings.collection_mode;
+    selectedCollections = new Set((data.settings.collection_addresses || []).map((value) => value.toLowerCase()));
+    $("#giftPrefsStatus").textContent = "Выбор подарков сохранён";
+    renderCollectionPicker();
+    await load();
+  } catch (error) {
+    $("#giftPrefsStatus").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
 $("#save").onclick = async () => {
   const response = await fetch("/api/settings", {
     method: "PUT",
